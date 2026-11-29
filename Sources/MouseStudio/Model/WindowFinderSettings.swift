@@ -51,12 +51,17 @@ enum FinderKey: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// How the list is laid out.
-enum FinderLayout: String, Codable, CaseIterable, Sendable {
-    /// A list on the left and a large picture of the chosen window on the right.
-    case split
-    /// Cards with a picture each.
-    case cards
+/// How big the cards are, which is how many fit in a row.
+enum FinderCardSize: String, Codable, CaseIterable, Sendable {
+    case large, medium, small
+
+    var columns: Int {
+        switch self {
+        case .large: 4
+        case .medium: 5
+        case .small: 6
+        }
+    }
 }
 
 /// Settings of "Find Windows": hold a key, type part of a window's title, let go to jump there.
@@ -71,13 +76,16 @@ struct WindowFinderSettings: Codable, Equatable, Sendable {
     var showPreviews = true
     /// Opens the list and keeps it open (type, ↩ to switch, esc to cancel), without holding anything.
     var shortcut: KeyCombo?
-    var layout = FinderLayout.split
+    var cardSize = FinderCardSize.small
     /// Search the tabs of Safari and Chromium browsers too: press the shortcut again, or type "@", to switch to them.
     var tabsEnabled = true
     /// Opens the list straight on the tabs. Never the same as `shortcut`, which opens it on the windows.
     var tabShortcut: KeyCombo?
     /// What you pick for what you typed moves that window up next time.
     var rememberChoices = true
+    /// Show a website's logo on its tab. The site's name (never an address, never from a private window) is sent once to
+    /// Google's favicon service; the logo is then kept on this Mac.
+    var showSiteLogos = true
 
     init() {}
 
@@ -89,10 +97,11 @@ struct WindowFinderSettings: Codable, Equatable, Sendable {
         delay = try container.decodeIfPresent(Double.self, forKey: .delay) ?? defaults.delay
         showPreviews = try container.decodeIfPresent(Bool.self, forKey: .showPreviews) ?? defaults.showPreviews
         shortcut = try? container.decodeIfPresent(KeyCombo.self, forKey: .shortcut)
-        layout = (try? container.decodeIfPresent(FinderLayout.self, forKey: .layout)) ?? defaults.layout
+        cardSize = (try? container.decodeIfPresent(FinderCardSize.self, forKey: .cardSize)) ?? defaults.cardSize
         tabsEnabled = try container.decodeIfPresent(Bool.self, forKey: .tabsEnabled) ?? defaults.tabsEnabled
         tabShortcut = try? container.decodeIfPresent(KeyCombo.self, forKey: .tabShortcut)
         rememberChoices = try container.decodeIfPresent(Bool.self, forKey: .rememberChoices) ?? defaults.rememberChoices
+        showSiteLogos = try container.decodeIfPresent(Bool.self, forKey: .showSiteLogos) ?? defaults.showSiteLogos
     }
 
     func clamped() -> WindowFinderSettings {
@@ -103,7 +112,7 @@ struct WindowFinderSettings: Codable, Equatable, Sendable {
     }
 }
 
-extension FinderLayout: Identifiable {
+extension FinderCardSize: Identifiable {
     var id: String { rawValue }
 }
 

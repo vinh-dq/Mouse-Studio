@@ -49,15 +49,15 @@ struct WindowsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
             }
 
-            SettingsGroup(title: "Look") {
-                HStack(spacing: 12) {
-                    ForEach(FinderLayout.allCases) { layout in
-                        LayoutTile(layout: layout, isSelected: settings.layout == layout) {
-                            store.update { $0.windowFinder.layout = layout }
-                        }
-                    }
+            SettingsGroup(
+                title: "Look",
+                footer: "Windows are shown as cards, grouped by desktop. Smaller cards fit more windows in view."
+            ) {
+                PickerRow(title: "Card size", selection: store.binding(\.windowFinder.cardSize)) {
+                    Text("Large").tag(FinderCardSize.large)
+                    Text("Medium").tag(FinderCardSize.medium)
+                    Text("Small").tag(FinderCardSize.small)
                 }
-                .padding(14)
             }
 
             SettingsGroup(title: "Find Windows") {
@@ -65,7 +65,7 @@ struct WindowsView: View {
                 SettingsDivider()
                 SettingRow(
                     title: "Shortcut",
-                    detail: "Opens the list and keeps it open: type, press ↩ to switch or esc to close. No need to hold anything. Press it again to search browser tabs, and once more to close."
+                    detail: "Opens the list and keeps it open: type, press ↩ to switch or esc to close. No need to hold anything, and it works even when holding the key is off. Press it again to close."
                 ) {
                     HStack(spacing: 8) {
                         KeyRecorder(combo: windowsShortcut, compact: true)
@@ -79,7 +79,6 @@ struct WindowsView: View {
                         }
                     }
                 }
-                .disabled(!settings.isEnabled)
                 if refusedShortcut == .windows {
                     ShortcutWarning(text: "That shortcut already opens the tabs list. Choose another one.")
                 }
@@ -101,14 +100,20 @@ struct WindowsView: View {
 
             SettingsGroup(
                 title: "Find Tabs",
-                footer: "Safari and Chromium browsers (Chrome, Edge, Brave, Vivaldi, Opera, Arc). macOS asks once for each browser before Mouse Studio may read its tabs. Titles and addresses are read only while the list is open; nothing is saved or sent anywhere, and what you pick in private windows is never remembered."
+                footer: "Safari and Chromium browsers (Chrome, Edge, Brave, Vivaldi, Opera, Arc). macOS asks once for each browser before Mouse Studio may read its tabs. Titles and addresses are read only while the list is open and are not saved; what you pick in private windows is never remembered. The one thing that can leave your Mac is a website's name, to get its logo (see the switch below)."
             ) {
                 ToggleRow(
                     title: "Search browser tabs",
-                    detail: "Press ⇥ in the list, or press the shortcut above a second time, to switch between windows and tabs.",
+                    detail: "Press ⇥ in the list to switch between windows and tabs, or use the tabs shortcut below to open the tabs directly.",
                     isOn: store.binding(\.windowFinder.tabsEnabled)
                 )
-                .disabled(!settings.isEnabled)
+                SettingsDivider()
+                ToggleRow(
+                    title: "Show website logos",
+                    detail: "Asks Google's favicon service for each website's logo, sending only the site name (such as docs.google.com), never the full address and never from a private window. Logos are kept on this Mac, so each site is asked about once.",
+                    isOn: store.binding(\.windowFinder.showSiteLogos)
+                )
+                .disabled(!settings.tabsEnabled)
                 SettingsDivider()
                 SettingRow(
                     title: "Tabs shortcut",
@@ -126,7 +131,7 @@ struct WindowsView: View {
                         }
                     }
                 }
-                .disabled(!settings.isEnabled || !settings.tabsEnabled)
+                .disabled(!settings.tabsEnabled)
                 if refusedShortcut == .tabs {
                     ShortcutWarning(text: "That shortcut already opens the windows list. Choose another one.")
                 }
@@ -281,55 +286,3 @@ private struct MiniCard: View {
     }
 }
 
-/// A small picture of one layout, to choose by looking.
-private struct LayoutTile: View {
-    let layout: FinderLayout
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05))
-                    sketch.padding(10)
-                }
-                .frame(height: 78)
-                Text(layout == .split ? "List with preview" : "Cards")
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(isSelected ? Color.accentColor.opacity(0.12) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: isSelected ? 2 : 0.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    @ViewBuilder private var sketch: some View {
-        switch layout {
-        case .split:
-            HStack(spacing: 6) {
-                VStack(spacing: 4) {
-                    ForEach(0..<4, id: \.self) { row in
-                        RoundedRectangle(cornerRadius: 3).fill(row == 1 ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.2)).frame(height: 9)
-                    }
-                }
-                .frame(width: 44)
-                RoundedRectangle(cornerRadius: 4).fill(LinearGradient(colors: [.blue.opacity(0.5), .purple.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-        case .cards:
-            VStack(spacing: 5) {
-                ForEach(0..<2, id: \.self) { row in
-                    HStack(spacing: 5) {
-                        ForEach(0..<3, id: \.self) { column in
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(row == 0 && column == 1 ? Color.accentColor.opacity(0.6) : [Color.orange, .pink, .green, .teal, .indigo, .mint][row * 3 + column].opacity(0.45))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

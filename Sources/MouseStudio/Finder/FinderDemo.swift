@@ -16,7 +16,7 @@ extension FinderDemo {
     private static var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     /// Shows the finder with made-up windows. `MOUSESTUDIO_DEMO` is "finder" for that, anything else for the
-    /// settings window only. Also: `_LAYOUT` (split/cards), `_QUERY`, `_LANG` (vi), `_BACKDROP` (white/dark), `_MODE` (tabs).
+    /// settings window only. Also: `_SIZE` (large/medium/small), `_QUERY`, `_LANG` (vi), `_BACKDROP` (white/dark), `_MODE` (tabs).
     static func run() {
         if environment["MOUSESTUDIO_DEMO"] != "finder" {
             // The settings window, tall enough to show most of a tab.
@@ -27,9 +27,9 @@ extension FinderDemo {
         NSApp.windows.filter { !($0 is FinderPanel) }.forEach { $0.orderOut(nil) }
         showBackdrop()
         let (items, pictures) = windows(vietnamese: vietnamese)
-        let layout = FinderLayout(rawValue: environment["MOUSESTUDIO_DEMO_LAYOUT"] ?? "") ?? .split
+        let size = FinderCardSize(rawValue: environment["MOUSESTUDIO_DEMO_SIZE"] ?? "") ?? .small
         let tabs = environment["MOUSESTUDIO_DEMO_MODE"] == "tabs" ? demoTabs() : nil
-        WindowFinder.shared.showDemo(items: items, pictures: pictures, layout: layout, query: environment["MOUSESTUDIO_DEMO_QUERY"] ?? "", tabs: tabs)
+        WindowFinder.shared.showDemo(items: items, pictures: pictures, size: size, query: environment["MOUSESTUDIO_DEMO_QUERY"] ?? "", tabs: tabs)
     }
 
     /// Made-up tabs in two Chrome windows and one Safari window, for screenshots (`MOUSESTUDIO_DEMO_MODE=tabs`).
@@ -61,12 +61,13 @@ extension FinderDemo {
                 let tab = BrowserTab(
                     family: window.family, windowID: 100 + windowIndex, windowNumber: window.app == "Safari" ? 1 : windowIndex + 1,
                     windowCount: window.app == "Safari" ? 1 : 2, windowName: window.name, windowTabCount: window.tabs.count,
-                    tabIndex: index + 1, tabKey: "\(index + 1)", url: spec.url, isActive: window.active == index + 1, isPrivate: false
+                    tabIndex: index + 1, tabKey: "\(index + 1)", url: spec.url, isActive: window.active == index + 1, isPrivate: false,
+                    bounds: nil
                 )
                 items.append(WindowItem(
                     id: "tab\(windowIndex)-\(index)", pid: Int32(10 + windowIndex), windowID: nil, appName: window.app, bundleID: window.id,
                     title: spec.title, isMinimized: false, isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil,
-                    icon: window.icon, tab: tab
+                    icon: window.icon, tab: tab, spaceKey: demoSpaces[min(windowIndex, 2)].key
                 ))
             }
         }
@@ -113,6 +114,14 @@ extension FinderDemo {
         window.orderFront(nil)
     }
 
+    /// Desktops 1 to 3 and one full-screen app, as Mission Control would list them. The made-up windows sit on 1, 2 and the last.
+    static let demoSpaces: [SpaceColumnInfo] = [
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 101), number: 1, isVisible: false),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 102), number: 2, isVisible: true),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 103), number: 3, isVisible: false),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 104), number: nil, isVisible: false),
+    ]
+
     private static func icon(_ path: String) -> NSImage {
         NSWorkspace.shared.icon(forFile: path)
     }
@@ -140,7 +149,8 @@ extension FinderDemo {
             items.append(WindowItem(
                 id: id, pid: 1, windowID: nil, appName: spec.app, bundleID: spec.path, title: spec.title,
                 isMinimized: spec.app == "Preview", isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil,
-                icon: icon(spec.path), place: spec.place
+                icon: icon(spec.path), place: spec.place,
+                spaceKey: spec.place == desktop1 ? demoSpaces[0].key : spec.place == desktop2 ? demoSpaces[1].key : demoSpaces[3].key
             ))
             pictures[id] = mockWindow(tint: spec.tint, layout: spec.layout)
         }
@@ -202,18 +212,19 @@ extension FinderDemo {
 
 @MainActor
 extension WindowFinder {
-    func showDemo(items: [WindowItem], pictures: [String: NSImage], layout: FinderLayout, query: String, tabs: [WindowItem]? = nil) {
+    func showDemo(items: [WindowItem], pictures: [String: NSImage], size: FinderCardSize, query: String, tabs: [WindowItem]? = nil) {
         var demo = WindowFinderSettings()
-        demo.layout = layout
+        demo.cardSize = size
         apply(demo)
+        model.spaceLayout = { [FinderDemo.demoSpaces] }
         if let tabs {
             show(items, byHold: false, mode: .tabs, tabs: tabs)
             model.replace(tabs: tabs, notices: [])
+            loadFavicons(for: tabs)
         } else {
             show(items, byHold: true)
         }
         for (id, image) in pictures { model.setThumbnail(image, for: id) }
-        model.setPreview(nil)
         if !query.isEmpty { model.type(query) }
     }
 }

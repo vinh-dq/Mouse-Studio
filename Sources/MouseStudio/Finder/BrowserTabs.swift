@@ -36,6 +36,8 @@ struct BrowserTab: Sendable, Equatable {
     let url: String
     let isActive: Bool
     let isPrivate: Bool
+    /// Where the window is on screen, as the browser reports it; used to tell which desktop it is on.
+    var bounds: CGRect? = nil
 
     var groupKey: String { "\(windowID)" }
 
@@ -75,6 +77,7 @@ struct ParsedBrowserWindow: Equatable {
     var activeIndex = 0
     var isPrivate = false
     var name = ""
+    var bounds: CGRect?
     var tabs: [ParsedBrowserTab] = []
 }
 
@@ -131,7 +134,27 @@ enum BrowserTabs {
                 snapshot.notices.append(error.code == Automation.deniedCode ? .needsAccess(name) : .notResponding(name))
             }
         }
+        placeWindows(&snapshot)
         return snapshot
+    }
+
+    /// Tells each tab which desktop its window is on. Done here, off the main thread, so opening the list stays quick.
+    private static func placeWindows(_ snapshot: inout TabSnapshot) {
+        guard SkyLight.mainConnection != nil, !snapshot.items.isEmpty else { return }
+        let started = Date()
+        let places = WindowPlace.windows(of: Set(snapshot.items.map(\.pid)))
+        snapshot.items = WindowPlace.assign(to: snapshot.items, places: places)
+        var groups: [String: SpaceKey?] = [:]
+        for item in snapshot.items { if let tab = item.tab { groups["\(item.pid)-\(tab.windowID)"] = item.spaceKey } }
+        let placed = groups.values.filter { $0 != nil }.count
+        let none = Set(snapshot.items.filter(\.isOnNoDesktop).map { "\($0.pid)-\($0.tab?.windowID ?? 0)" }).count
+        var note = String(format: "browser windows: %d, on a desktop %d, on none %d, not found %d (%d server windows) in %.0f ms",
+                          groups.count, placed, none, groups.count - placed - none, places.count, Date().timeIntervalSince(started) * 1000)
+        // The edges of a window that wasn't found, to see why (numbers only).
+        for item in snapshot.items where item.spaceKey == nil && !item.isOnNoDesktop && item.tab?.tabIndex == 1 {
+            note += " [missed " + (item.tab?.bounds.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" } ?? "no bounds") + "]"
+        }
+        FinderLog.shared.note(note)
     }
 
     private static func items(from windows: [ParsedBrowserWindow], app: NSRunningApplication, family: BrowserFamily, name: String) -> [WindowItem] {
@@ -150,7 +173,8 @@ enum BrowserTabs {
                     tabKey: tab.key,
                     url: tab.url,
                     isActive: window.activeIndex == tabIndex + 1,
-                    isPrivate: window.isPrivate
+                    isPrivate: window.isPrivate,
+                    bounds: window.bounds
                 )
                 let title = tab.title.isEmpty ? (info.host.isEmpty ? String(localized: "Untitled") : info.host) : tab.title
                 result.append(WindowItem(
@@ -173,6 +197,13 @@ enum BrowserTabs {
         return result
     }
 
+    /// "left,top,right,bottom" as the browsers give a window's edges.
+    private static func rect(_ text: String) -> CGRect? {
+        let numbers = text.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard numbers.count == 4 else { return nil }
+        return CGRect(x: numbers[0], y: numbers[1], width: numbers[2] - numbers[0], height: numbers[3] - numbers[1])
+    }
+
     /// Reads the script's answer: records split by U+001E, fields by U+001F.
     /// `W` = window (id, active tab, private, name), `T` = tab (key, title, address).
     static func parse(_ text: String) -> [ParsedBrowserWindow] {
@@ -185,7 +216,8 @@ enum BrowserTabs {
                     id: Int(fields[1]) ?? 0,
                     activeIndex: Int(fields[2]) ?? 0,
                     isPrivate: fields[3] == "incognito" || fields[3] == "private",
-                    name: fields[4]
+                    name: fields[4],
+                    bounds: fields.count >= 6 ? rect(fields[5]) : nil
                 ))
             case "T" where fields.count >= 4 && !windows.isEmpty:
                 windows[windows.count - 1].tabs.append(ParsedBrowserTab(key: fields[1], title: fields[2], url: fields[3]))
@@ -300,6 +332,10 @@ enum BrowserTabs {
                 try
                   set windowModes to mode of every window
                 end try
+                set windowBounds to {}
+                try
+                  set windowBounds to bounds of every window
+                end try
                 set out to {}
                 repeat with i from 1 to count of windowIDs
                   set active to 0
@@ -314,7 +350,12 @@ enum BrowserTabs {
                   try
                     set wname to item i of windowNames
                   end try
-                  set end of out to "W" & US & (item i of windowIDs) & US & active & US & mode_ & US & wname
+                  set edges to ""
+                  try
+                    set b_ to item i of windowBounds
+                    set edges to ((item 1 of b_) as text) & "," & ((item 2 of b_) as text) & "," & ((item 3 of b_) as text) & "," & ((item 4 of b_) as text)
+                  end try
+                  set end of out to "W" & US & (item i of windowIDs) & US & active & US & mode_ & US & wname & US & edges
                   set titles_ to item i of tabTitles
                   set urls_ to item i of tabURLs
                   if class of titles_ is not list then
@@ -359,7 +400,12 @@ enum BrowserTabs {
                     try
                       set wname to name of w
                     end try
-                    set end of out to "W" & US & windowID & US & active & US & "normal" & US & wname
+                    set edges to ""
+                    try
+                      set b_ to bounds of w
+                      set edges to ((item 1 of b_) as text) & "," & ((item 2 of b_) as text) & "," & ((item 3 of b_) as text) & "," & ((item 4 of b_) as text)
+                    end try
+                    set end of out to "W" & US & windowID & US & active & US & "normal" & US & wname & US & edges
                     repeat with j from 1 to count of tabTitles
                       set url_ to item j of tabURLs
                       if url_ is missing value then set url_ to ""

@@ -13,7 +13,7 @@
 </p>
 
 Mouse Studio is a small native macOS app (Swift + SwiftUI). It lives in the menu bar, works with any mouse brand,
-keeps everything on your Mac and sends nothing anywhere.
+keeps everything on your Mac. The only thing it can send out is a website's name, to get its logo in the tabs list, and you can turn that off.
 
 ## Contents
 - [What you can do](#what-you-can-do)
@@ -37,7 +37,7 @@ keeps everything on your Mac and sends nothing anywhere.
 | **Keys while scrolling** | ⇧ scrolls sideways, ⌘ zooms, ⌃ scrolls faster, ⌥ scrolls precisely (all changeable). |
 | **Leave some apps alone** | Turn Mouse Studio off in games, remote desktops and virtual machines. |
 | **Find Windows** | Hold Right Option, type part of a window's title, let go to jump there. Glass list with previews. |
-| **Find Tabs** | Press the shortcut again (or press ⇥) to search the tabs of Safari, Chrome and other Chromium browsers, and jump to the exact tab. |
+| **Find Tabs** | Press ⇥ in the list (or use the tabs shortcut) to search the tabs of Safari, Chrome and other Chromium browsers, and jump to the exact tab. |
 | **Per-mouse settings** | Switch Mouse Studio off for one mouse, or give it its own speed and Drag Scroll settings. |
 | **Menu bar** | Pause, reverse the scroll direction or skip the app in front with one click. |
 | **English and Vietnamese** | Pick the language in General. |
@@ -153,7 +153,7 @@ A quick tap, or any other key pressed sooner, still belongs to your app.
 <img src="docs/images/finder-search.png" width="640" alt="The window list, filtered by typing">
 
 Each window shows which desktop (and display) it is on. The letters you typed are highlighted, and the windows you pick for a text move up next time (switch it off with **Remember my choices**).
-Choose the **Look** in the tab: a list with a large picture of the chosen window, or cards.
+Windows are cards with a picture each, grouped by desktop from the top down. Choose the **Card size** (large, medium or small, 4 to 6 to a row) in **Windows → Look**. The name of the chosen card is always shown in full along the bottom.
 
 <img src="docs/images/finder-cards.png" width="640" alt="The window list as cards">
 
@@ -173,6 +173,12 @@ Pictures of the windows need **Screen Recording** access; without it the list sh
 titles and takes the pictures while the list is open. Windows on other desktops are listed when Screen Recording is allowed.
 You can also open the list with any mouse button: add a gesture and choose **Find Window**.
 
+**Desktops.** With more than one desktop (or display), the list is grouped by desktop in Mission Control's order, one under
+the other, and a row of chips at the top jumps to each. In the tabs list a desktop holds your browser windows with their
+tabs. Names are shown whole, over up to two lines. When you type, what doesn't match fades but stays in view, and a desktop
+with nothing listed shrinks to its title. A browser window's desktop is found from where the window is on screen; one that
+can't be matched is listed first, under "Unknown desktop", and a minimized one under "Minimized or hidden".
+
 #### Find Tabs
 
 <img src="docs/images/finder-tabs.png" width="640" alt="The tab list, grouped by browser window">
@@ -182,19 +188,18 @@ Pick the way that suits you; they never get in each other's way:
 
 | Do this | What happens |
 |---|---|
-| Press the **windows shortcut** a second time | The list switches from windows to tabs (what you typed stays). A third press closes it. |
-| Press **⇥** (Tab) | Switches between windows and tabs, back and forth. Choose with the arrow keys. |
+| Press **⇥** (Tab) | Switches between windows and tabs, back and forth (what you typed stays). Choose with the arrow keys. |
 | Click **Windows** or **Tabs** in the search line | Same switch, with the mouse. |
 | Press the **tabs shortcut** (record it in Windows → Find Tabs) | Opens the list straight on the tabs. Press it again to close, or from the windows list to switch to the tabs. |
 
-Holding the key opens only the windows. The two shortcuts must be different.
+Holding the key and the windows shortcut open only the windows; pressing the windows shortcut again closes the list. The two shortcuts must be different. The hold key has its own switch in **Windows → Find Windows**: turning it off leaves both shortcuts working.
 Tabs are grouped by browser window (the window you are in first), the current tab of each window is marked with a dot, and the list opens on the tab you are in.
 While you type, the best matches come first across all windows; the search looks at the title **and** the address (`docs sheets`, `github pulls`).
 <img src="docs/images/finder-tabs-search.png" width="640" alt="The tab list, filtered by typing">
 
 Press ↩ and Mouse Studio selects that very tab, raises its window and goes to the desktop it is on. Tabs of private windows are listed, but what you pick there is never remembered.
 
-macOS asks once for each browser whether Mouse Studio may control it (**Automation**). Mouse Studio only reads titles and addresses while the list is open; nothing is saved or sent anywhere.
+macOS asks once for each browser whether Mouse Studio may control it (**Automation**). Mouse Studio only reads titles and addresses while the list is open and does not save them. Website logos are the one exception: the site's name (such as `docs.google.com`, never the full address, never from a private window) is sent once to Google's favicon service, and the logo is kept in `~/Library/Caches` so that site is not asked about again. Turn this off with **Show website logos** in **Windows → Find Tabs**; tabs then show a letter.
 If you said no, the list tells you and the **Open Settings** link takes you to Privacy & Security → Automation. Firefox can't be searched: it doesn't offer a way to read its tabs.
 
 ### Apps
@@ -253,7 +258,7 @@ A fresh install starts with this setup (you can change everything):
 
 ## Privacy and safety
 
-- No network code. Settings are stored in `~/Library/Application Support/Mouse Studio` (readable only by you).
+- The only network use is the website logos for the tabs list (site name only, once per site, off with **Show website logos**). Settings are stored in `~/Library/Application Support/Mouse Studio` (readable only by you).
 - A press that Mouse Studio swallows always has its release swallowed too, so buttons can't get stuck.
 - Left and right buttons need a modifier key; double-click is never remapped on them.
 - Modifier keys must match exactly; with no matching gesture the mouse is not touched.
