@@ -21,6 +21,12 @@ struct WindowItem: Identifiable, WindowSearchable, @unchecked Sendable {
     var place: String?
     /// Set for a browser tab, which is listed like a window but is found and selected by the browser.
     var tab: BrowserTab?
+    /// The desktop it is on, when the window server says (see `WindowSpaces.spaces`).
+    var spaceKey: SpaceKey?
+    /// Found by the window server but on no desktop: a minimized window, for one.
+    var isOnNoDesktop = false
+    /// For a tab: the title of the window it is in, as the windows list shows it, once that window is found.
+    var windowTitle: String?
 }
 
 extension WindowItem {

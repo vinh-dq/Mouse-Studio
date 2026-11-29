@@ -42,9 +42,14 @@ enum WindowCatalog {
             return (z, rank[item.pid] ?? Int.max, item.title)
         }
         var sorted = found.sorted { key($0) < key($1) }
-        let places = WindowSpaces.labels(for: sorted.compactMap(\.windowID))
+        let ids = sorted.compactMap(\.windowID)
+        let resolved = WindowSpaces.resolve(ids)
         for index in sorted.indices {
-            if let id = sorted[index].windowID { sorted[index].place = places[id] }
+            if let id = sorted[index].windowID, let place = resolved[id] {
+                sorted[index].place = place.label
+                sorted[index].spaceKey = place.key
+                sorted[index].isOnNoDesktop = place.isOnNone
+            }
         }
         return sorted
     }

@@ -39,22 +39,20 @@ struct FinderView: View {
             SearchHeader(model: model)
             Divider().opacity(0.2)
             Group {
-                if model.results.isEmpty {
+                if model.items.isEmpty {
                     EmptyState(model: model)
-                } else if model.mode == .tabs {
-                    TabsBody(model: model)
-                } else if model.layout == .split {
-                    SplitBody(model: model)
-                } else if model.isPreviewing, let item = model.selected {
-                    PreviewPane(item: item, image: model.previewImage ?? model.thumbnails[item.id])
                 } else {
-                    ResultsGrid(model: model)
+                    UnifiedBody(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.mode == .tabs, let notice = model.tabNotices.first(where: { if case .needsAccess = $0 { true } else { false } }) ?? model.tabNotices.first {
                 Divider().opacity(0.2)
                 NoticeBar(notice: notice)
+            }
+            if let item = model.selected {
+                Divider().opacity(0.2)
+                SelectionInfoBar(item: item)
             }
             Divider().opacity(0.2)
             HintBar(model: model)
@@ -127,83 +125,7 @@ private struct Caret: View {
     }
 }
 
-// MARK: - Results
-
-private struct ResultsGrid: View {
-    @ObservedObject var model: FinderModel
-
-    private let columns = Array(
-        repeating: GridItem(.fixed(FinderMetrics.cardWidth), spacing: FinderMetrics.spacing),
-        count: FinderMetrics.columns
-    )
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: columns, spacing: FinderMetrics.spacing) {
-                    ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
-                        WindowCard(item: item, query: model.query, thumbnail: model.thumbnails[item.id], showsPicture: model.showsPictures, isSelected: index == model.selection)
-                            .id(item.id)
-                            .onContinuousHover { phase in
-                                if case .active = phase { model.hover(index) }
-                            }
-                            .onTapGesture { model.onCommit?(index) }
-                    }
-                }
-                .padding(FinderMetrics.gridPadding)
-            }
-            .onChange(of: model.selection) { _, _ in
-                guard let id = model.selected?.id else { return }
-                withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) }
-            }
-        }
-    }
-}
-
-private struct WindowCard: View {
-    let item: WindowItem
-    let query: String
-    let thumbnail: NSImage?
-    let showsPicture: Bool
-    let isSelected: Bool
-
-    var body: some View {
-        let pad = FinderMetrics.cardPadding
-        let thumbWidth = FinderMetrics.cardWidth - 2 * pad
-        VStack(alignment: .leading, spacing: pad) {
-            Thumbnail(item: item, image: thumbnail, showsPicture: showsPicture)
-                .frame(width: thumbWidth, height: FinderMetrics.thumbHeight)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Highlight.title(item.title, query: query))
-                    .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(item.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .frame(width: thumbWidth, height: FinderMetrics.titleHeight - 4, alignment: .topLeading)
-        }
-        .padding(pad)
-        .frame(width: FinderMetrics.cardWidth, height: FinderMetrics.cardHeight, alignment: .top)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.16) : .clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(isSelected ? 0.9 : 0), lineWidth: 2)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .animation(.snappy(duration: 0.15), value: isSelected)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(item.subtitle)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-private struct Thumbnail: View {
+struct Thumbnail: View {
     let item: WindowItem
     let image: NSImage?
     let showsPicture: Bool
@@ -248,7 +170,7 @@ private struct Thumbnail: View {
     }
 }
 
-private struct Badge: View {
+struct Badge: View {
     let symbol: String
     let text: LocalizedStringKey
 
@@ -260,42 +182,6 @@ private struct Badge: View {
         .padding(.horizontal, 6)
         .frame(height: 17)
         .background(.ultraThinMaterial, in: Capsule())
-    }
-}
-
-// MARK: - Preview and empty state
-
-private struct PreviewPane: View {
-    let item: WindowItem
-    let image: NSImage?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                if let icon = item.icon {
-                    Image(nsImage: icon).resizable().frame(width: 26, height: 26)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(item.appName).font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            ZStack {
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
-                } else if let icon = item.icon {
-                    Image(nsImage: icon).resizable().frame(width: 96, height: 96).opacity(0.8)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(18)
-        .transition(.opacity)
     }
 }
 
@@ -335,129 +221,6 @@ private struct EmptyState: View {
     }
 }
 
-// MARK: - Split layout
-
-private struct SplitBody: View {
-    @ObservedObject var model: FinderModel
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
-                            WindowRow(item: item, query: model.query, isSelected: index == model.selection)
-                                .id(item.id)
-                                .onContinuousHover { phase in
-                                    if case .active = phase { model.hover(index) }
-                                }
-                                .onTapGesture { model.onCommit?(index) }
-                        }
-                    }
-                    .padding(FinderMetrics.listPadding)
-                }
-                .onChange(of: model.selection) { _, _ in
-                    guard let id = model.selected?.id else { return }
-                    withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) }
-                }
-            }
-            .frame(width: FinderMetrics.listWidth)
-            Divider().opacity(0.2)
-            if let item = model.selected {
-                DetailPane(item: item, image: model.previewImage ?? model.thumbnails[item.id], showsPictures: model.showsPictures)
-            }
-        }
-    }
-}
-
-private struct WindowRow: View {
-    let item: WindowItem
-    let query: String
-    let isSelected: Bool
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        HStack(spacing: 11) {
-            Group {
-                if let icon = item.icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
-                } else {
-                    Image(systemName: "macwindow").resizable().scaledToFit().padding(6).foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 34, height: 34)
-            .opacity(item.isMinimized || item.isAppHidden ? 0.55 : 1)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Highlight.title(item.title, query: query))
-                    .font(.system(size: 13.5, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(item.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if item.isMinimized {
-                Image(systemName: "minus.circle").font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: FinderMetrics.rowHeight - 2)
-        .background(shape.fill(isSelected ? Color.accentColor.opacity(0.17) : .clear))
-        .overlay(shape.strokeBorder(Color.accentColor.opacity(isSelected ? 0.22 : 0), lineWidth: 0.75))
-        .contentShape(shape)
-        .animation(.snappy(duration: 0.12), value: isSelected)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(item.subtitle)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-/// The large picture of the chosen window, with its name above it.
-private struct DetailPane: View {
-    let item: WindowItem
-    let image: NSImage?
-    let showsPictures: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    if let icon = item.icon { Image(nsImage: icon).resizable().frame(width: 15, height: 15) }
-                    Text(item.subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                    if item.isMinimized { Badge(symbol: "minus", text: "Minimized") }
-                    if item.isAppHidden && !item.isMinimized { Badge(symbol: "eye.slash", text: "Hidden") }
-                }
-            }
-            ZStack {
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
-                        .transition(.opacity)
-                } else if let icon = item.icon {
-                    VStack(spacing: 8) {
-                        Image(nsImage: icon).resizable().frame(width: 84, height: 84).opacity(0.9)
-                        if showsPictures { Text("No picture available").font(.system(size: 11)).foregroundStyle(.tertiary) }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(.easeOut(duration: 0.15), value: image == nil)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
 /// The typed letters, drawn stronger inside the title.
 enum Highlight {
     static func title(_ title: String, query: String) -> AttributedString {
@@ -494,12 +257,8 @@ private struct HintBar: View {
             } else {
                 Hint(keys: ["↩"], text: "Switch")
             }
-            Hint(keys: model.mode == .tabs ? ["↑", "↓"] : ["↑", "↓", "←", "→"], text: "Select")
-            if model.mode == .tabs { Hint(keys: ["⌘W"], text: "Close") }
-            if model.mode == .windows {
-                if model.layout == .cards { Hint(keys: ["Space"], text: "Preview") }
-                Hint(keys: ["⌘W"], text: "Close")
-            }
+            Hint(keys: ["↑", "↓", "←", "→"], text: "Select")
+            Hint(keys: ["⌘W"], text: "Close")
             if model.tabsEnabled { Hint(keys: ["⇥"], text: model.mode == .tabs ? "Windows" : "Tabs") }
             Hint(keys: ["esc"], text: "Cancel")
         }
@@ -580,109 +339,47 @@ private struct ModeSwitch: View {
     }
 }
 
-// MARK: - Tabs
-
-private struct TabsBody: View {
-    @ObservedObject var model: FinderModel
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
-                            VStack(spacing: 2) {
-                                if let header = model.groupHeaders[item.id] {
-                                    TabGroupHeaderRow(header: header, isFirst: index == 0)
-                                }
-                                TabRow(item: item, query: model.query, isSelected: index == model.selection)
-                                    .onContinuousHover { phase in
-                                        if case .active = phase { model.hover(index) }
-                                    }
-                                    .onTapGesture { model.onCommit?(index) }
-                            }
-                            .id(item.id)
-                        }
-                    }
-                    .padding(FinderMetrics.listPadding)
-                }
-                .onAppear {
-                    guard let id = model.selected?.id else { return }
-                    proxy.scrollTo(id, anchor: .center)
-                }
-                .onChange(of: model.selected?.id) { _, id in
-                    guard let id else { return }
-                    withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) }
-                }
-            }
-            .frame(width: FinderMetrics.listWidth)
-            Divider().opacity(0.2)
-            if let item = model.selected, item.tab != nil {
-                TabDetailPane(item: item)
-            }
-        }
-    }
-}
-
-private struct TabGroupHeaderRow: View {
-    let header: TabGroupHeader
-    let isFirst: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if let icon = header.icon {
-                Image(nsImage: icon).resizable().interpolation(.high).frame(width: 14, height: 14)
-            }
-            Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Text(header.count == 1 ? String(localized: "1 tab") : String(localized: "\(header.count) tabs"))
-                .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.horizontal, 10)
-        .frame(height: FinderMetrics.groupHeaderHeight - (isFirst ? 6 : 0), alignment: .bottom)
-        .padding(.bottom, 4)
-        .padding(.top, isFirst ? 0 : 0)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private var label: String {
-        [header.browser, header.window, header.name.map { "“\($0)”" }].compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-/// A coloured tile with the first letter of the site: browsers don't hand out the pictures of sites.
-private struct SiteTile: View {
+struct SiteTile: View {
     let host: String
     let size: CGFloat
     var isPrivate = false
+    /// The website's own logo; when there is none the tile shows a letter on the site's colour.
+    var image: NSImage? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
         let hue = Self.hue(of: host)
-        ZStack {
-            shape.fill(LinearGradient(
-                colors: [Color(hue: hue, saturation: 0.58, brightness: 0.95), Color(hue: (hue + 0.05).truncatingRemainder(dividingBy: 1), saturation: 0.72, brightness: 0.74)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ))
-            if isPrivate {
-                Image(systemName: "eye.slash.fill").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
-            } else {
-                Text(Self.letter(of: host))
-                    .font(.system(size: size * 0.48, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+        if let image, !isPrivate {
+            // Logos are often transparent or dark, so they sit on a light tile, like an app icon.
+            ZStack {
+                shape.fill(Color.white.opacity(0.95))
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(size * 0.17)
             }
+            .frame(width: size, height: size)
+            .overlay(shape.strokeBorder(Color.black.opacity(0.1), lineWidth: 0.5))
+        } else {
+            ZStack {
+                shape.fill(LinearGradient(
+                    colors: [Color(hue: hue, saturation: 0.58, brightness: 0.95), Color(hue: (hue + 0.05).truncatingRemainder(dividingBy: 1), saturation: 0.72, brightness: 0.74)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ))
+                if isPrivate {
+                    Image(systemName: "eye.slash.fill").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
+                } else {
+                    Text(Self.letter(of: host))
+                        .font(.system(size: size * 0.48, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                }
+            }
+            .frame(width: size, height: size)
+            .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.5))
         }
-        .frame(width: size, height: size)
-        .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.5))
     }
 
     /// The name of the site, without "www" or the ending: "docs.google.com" → "google".
@@ -705,137 +402,6 @@ private struct SiteTile: View {
     }
 }
 
-private struct TabRow: View {
-    let item: WindowItem
-    let query: String
-    let isSelected: Bool
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let tab = item.tab
-        HStack(spacing: 11) {
-            SiteTile(host: tab?.host ?? "", size: 34, isPrivate: tab?.isPrivate == true)
-                .overlay(alignment: .bottomTrailing) {
-                    if let icon = item.icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .interpolation(.high)
-                            .frame(width: 15, height: 15)
-                            .shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
-                            .offset(x: 4, y: 4)
-                    }
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Highlight.title(item.title, query: query))
-                    .font(.system(size: 13.5, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            Spacer(minLength: 0)
-            if tab?.isActive == true {
-                Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                    .help("Current tab")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: FinderMetrics.rowHeight - 2)
-        .background(shape.fill(isSelected ? Color.accentColor.opacity(0.17) : .clear))
-        .overlay(shape.strokeBorder(Color.accentColor.opacity(isSelected ? 0.22 : 0), lineWidth: 0.75))
-        .contentShape(shape)
-        .animation(.snappy(duration: 0.12), value: isSelected)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(subtitle)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    /// The site; while searching, which window it is in too, since the results no longer sit under their window
-    /// (the browser is told by the small icon on the tile).
-    private var subtitle: String {
-        guard let tab = item.tab else { return item.subtitle }
-        var parts = [tab.host.isEmpty ? item.appName : tab.host]
-        if !query.isEmpty, tab.windowCount > 1 { parts.append(String(localized: "Window \(tab.windowNumber)")) }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// What is known about the chosen tab: its site, full address, and where it is.
-private struct TabDetailPane: View {
-    let item: WindowItem
-
-    var body: some View {
-        if let tab = item.tab {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 14) {
-                    SiteTile(host: tab.host, size: 56, isPrivate: tab.isPrivate)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
-                            .font(.system(size: 16, weight: .semibold))
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !tab.host.isEmpty {
-                            Text(tab.host).font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                }
-                if !tab.url.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Address").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary).textCase(.uppercase)
-                        Text(tab.url)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(4)
-                            .truncationMode(.middle)
-                    }
-                }
-                Divider().opacity(0.5)
-                VStack(alignment: .leading, spacing: 9) {
-                    DetailLine(symbol: nil, icon: item.icon, text: item.appName)
-                    DetailLine(symbol: "macwindow", icon: nil, text: windowText(tab))
-                    DetailLine(symbol: "square.on.square", icon: nil, text: String(localized: "Tab \(tab.tabIndex) of \(tab.windowTabCount)"))
-                    if tab.isActive { DetailLine(symbol: "circle.fill", icon: nil, text: String(localized: "Current tab"), tint: .accentColor) }
-                    if tab.isPrivate { DetailLine(symbol: "eye.slash", icon: nil, text: String(localized: "Private window")) }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-
-    private func windowText(_ tab: BrowserTab) -> String {
-        tab.windowCount > 1
-            ? String(localized: "Window \(tab.windowNumber) of \(tab.windowCount)")
-            : String(localized: "Only window")
-    }
-}
-
-private struct DetailLine: View {
-    let symbol: String?
-    let icon: NSImage?
-    let text: String
-    var tint: Color = .secondary
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if let icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
-                } else if let symbol {
-                    Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
-                }
-            }
-            .frame(width: 16, height: 16)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(.primary.opacity(0.85)).lineLimit(1)
-        }
-    }
-}
-
-/// Shown when a browser couldn't be read: the permission is missing, or the browser didn't answer.
 private struct NoticeBar: View {
     let notice: TabNotice
 

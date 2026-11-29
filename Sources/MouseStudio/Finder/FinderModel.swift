@@ -3,33 +3,43 @@ import AppKit
 /// Sizes of the finder's panel. The panel is a glass card with room around it for its shadow.
 enum FinderMetrics {
     static let inset: CGFloat = 48
-    static let width: CGFloat = 760
+    static let panelWidth: CGFloat = 1120
     static let searchHeight: CGFloat = 62
+    static let railHeight: CGFloat = 46
+    static let infoHeight: CGFloat = 58
     static let hintHeight: CGFloat = 42
-    static let gridPadding: CGFloat = 14
-    static let spacing: CGFloat = 8
-    static let columns = 4
-    static let cardPadding: CGFloat = 8
-    static let thumbHeight: CGFloat = 100
-    static let titleHeight: CGFloat = 34
-    static let cardWidth: CGFloat = (width - 2 * gridPadding - CGFloat(columns - 1) * spacing) / CGFloat(columns)
-    static let cardHeight: CGFloat = thumbHeight + titleHeight + 3 * cardPadding
-    static let previewHeight: CGFloat = 410
-    static let emptyHeight: CGFloat = 140
-    static let cornerRadius: CGFloat = 30
-
-    // The split layout: a list and a large picture.
-    static let splitWidth: CGFloat = 880
-    static let listWidth: CGFloat = 330
-    static let rowHeight: CGFloat = 56
-    static let listPadding: CGFloat = 10
-    static let splitMinBody: CGFloat = 330
-    static let splitMaxRows = 8
-    static let groupHeaderHeight: CGFloat = 32
     static let noticeHeight: CGFloat = 36
+    static let emptyHeight: CGFloat = 170
+    static let cornerRadius: CGFloat = 30
+    /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
+    static let minBody: CGFloat = 250
 
-    static func width(for layout: FinderLayout) -> CGFloat {
-        layout == .split ? splitWidth : width
+    static let bodyPadding: CGFloat = 20
+    static let cardGap: CGFloat = 12
+    static let cardPadding: CGFloat = 7
+    /// Two lines of a name and a line for the app.
+    static let cardTitleHeight: CGFloat = 52
+    static let sectionHeader: CGFloat = 42
+    static let displayLabel: CGFloat = 28
+    static let sectionGap: CGFloat = 8
+
+    // Tabs: a browser window holds its tabs, three to a row.
+    static let tabColumns = 3
+    static let tabHeight: CGFloat = 50
+    static let tabGap: CGFloat = 6
+    static let tabGroupHeader: CGFloat = 32
+    static let tabGroupPadding: CGFloat = 8
+
+    static func width(available: CGFloat) -> CGFloat { min(panelWidth, available) }
+
+    static func cardWidth(panelWidth: CGFloat, columns: Int) -> CGFloat {
+        (panelWidth - 2 * bodyPadding - CGFloat(columns - 1) * cardGap) / CGFloat(columns)
+    }
+
+    /// A picture 16 : 10 with the name under it.
+    static func cardHeight(panelWidth: CGFloat, columns: Int) -> CGFloat {
+        let inner = cardWidth(panelWidth: panelWidth, columns: columns) - 2 * cardPadding
+        return 2 * cardPadding + inner * 0.625 + cardTitleHeight
     }
 }
 
@@ -38,18 +48,7 @@ enum FinderMode: Sendable {
     case windows, tabs
 }
 
-/// The line above the tabs of one browser window, shown while nothing is typed.
-struct TabGroupHeader {
-    let browser: String
-    /// "Window 2", when the browser has more than one.
-    let window: String?
-    /// What the window was named, when that says more than its current tab.
-    let name: String?
-    let count: Int
-    let icon: NSImage?
-}
-
-/// What the finder shows: the windows or tabs, what was typed, which one is selected.
+/// What the finder shows: every window or tab, grouped by desktop, with what was typed, which one is selected.
 @MainActor
 final class FinderModel: ObservableObject {
     @Published private(set) var windowItems: [WindowItem] = []
@@ -57,79 +56,91 @@ final class FinderModel: ObservableObject {
     @Published private(set) var mode = FinderMode.windows
     @Published private(set) var loading: Set<FinderMode> = []
     @Published private(set) var tabNotices: [TabNotice] = []
-    /// First tab of each browser window → the line to draw above it. Only while nothing is typed.
-    @Published private(set) var groupHeaders: [String: TabGroupHeader] = [:]
+    /// The items the typed text lists, best first. Everything else stays on screen, faded.
     @Published private(set) var results: [WindowItem] = []
     @Published private(set) var query = ""
     @Published private(set) var selection = 0
-    @Published private(set) var isPreviewing = false
     @Published private(set) var thumbnails: [String: NSImage] = [:]
-    @Published private(set) var previewImage: NSImage?
     @Published private(set) var contentHeight: CGFloat = FinderMetrics.emptyHeight + FinderMetrics.searchHeight + FinderMetrics.hintHeight
     @Published var isVisible = false
     /// The key to let go of to switch, shown in the hint line; nil when the list was opened by a mouse button.
     @Published private(set) var releaseKey: String?
     /// Whether windows are shown as pictures (previews on, and Screen Recording allowed).
     @Published private(set) var showsPictures = false
-    @Published private(set) var layout = FinderLayout.split
     /// Whether browser tabs can be searched; without it the Windows/Tabs switch is not shown.
     @Published private(set) var tabsEnabled = true
+    @Published private(set) var cardSize = FinderCardSize.small
+    /// Logos of websites by site name, for the tabs.
+    @Published private(set) var favicons: [String: NSImage] = [:]
+    /// The desktops, each with its apps and windows (or its browser windows and tabs).
+    @Published private(set) var overview = DesktopOverview()
 
     /// The list being searched.
     var items: [WindowItem] { mode == .windows ? windowItems : tabItems }
     var isLoading: Bool { loading.contains(mode) }
-    /// Tabs are always a list with details, whatever layout the windows use.
-    var activeLayout: FinderLayout { mode == .tabs ? .split : layout }
     var hasTypedText: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Windows per row.
+    var columns: Int { cardSize.columns }
 
-    /// True once the user typed, selected or previewed something. Letting go of the key then switches windows.
+    /// True once the user typed, selected or looked at something. Letting go of the key then switches windows.
     private(set) var interacted = false
-    var maxVisibleRows = 3
-    /// Rows the list-with-details can show; the cards layout has fewer rows than a list when tabs are shown.
-    var maxListRows = 3
     var onCommit: ((Int) -> Void)?
+    /// A click on a window or tab, which may be one the typed text has faded (not in `results`).
+    var onCommitItem: ((WindowItem) -> Void)?
     /// A click on "Windows" or "Tabs" in the search line.
     var onSetMode: ((FinderMode) -> Void)?
     /// Extra score for windows the user has picked before for what they typed.
     var boost: ((String, WindowItem) -> Int)?
     /// The same, made once for a typed text, so a long list isn't prepared again for every item.
     var boosterFor: ((String) -> (WindowItem) -> Int)?
+    /// Where the desktops are; replaced in the demo.
+    var spaceLayout: () -> [[SpaceColumnInfo]] = { WindowSpaces.layout() }
     private var folded: [String: FoldedWindow] = [:]
+    /// The most height the scrolling body may take on this screen.
+    private var bodyBudget: CGFloat = 520
+    private var availableWidth: CGFloat = FinderMetrics.panelWidth + 2 * FinderMetrics.inset
+    /// The ids of every item as the rows are laid out, top to bottom, for moving with the arrow keys.
+    private var rows: [[String]] = []
 
-    var panelWidth: CGFloat { FinderMetrics.width(for: activeLayout) }
+    var panelWidth: CGFloat { FinderMetrics.width(available: availableWidth) }
 
     private var openedPointer = NSEvent.mouseLocation
     private var pointerMoved = false
 
     var selected: WindowItem? { results.indices.contains(selection) ? results[selection] : nil }
 
+    /// Every item in the order they are drawn, to take their pictures in that order.
+    var itemsInViewOrder: [WindowItem] {
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.flatMap { $0 }.compactMap { byID[$0] }
+    }
+
     func begin(
         items: [WindowItem],
         releaseKey: String?,
         showsPictures: Bool,
-        layout: FinderLayout,
-        maxVisibleRows: Int,
         mode: FinderMode = .windows,
         tabs: [WindowItem] = [],
-        maxListRows: Int? = nil,
-        tabsEnabled: Bool = true
+        tabsEnabled: Bool = true,
+        cardSize: FinderCardSize = .small,
+        bodyBudget: CGFloat = 520,
+        availableWidth: CGFloat = FinderMetrics.panelWidth + 2 * FinderMetrics.inset
     ) {
         self.tabsEnabled = tabsEnabled
-        self.layout = layout
+        self.cardSize = cardSize
+        self.bodyBudget = bodyBudget
+        self.availableWidth = availableWidth
         self.mode = mode
         windowItems = items
         tabItems = tabs
         tabNotices = []
         loading = []
         fold(items + tabs)
+        rebuildOverview()
         self.releaseKey = releaseKey
         self.showsPictures = showsPictures
-        self.maxVisibleRows = maxVisibleRows
-        self.maxListRows = maxListRows ?? maxVisibleRows
         query = ""
         interacted = false
-        isPreviewing = false
-        previewImage = nil
         thumbnails = [:]
         pointerMoved = false
         openedPointer = NSEvent.mouseLocation
@@ -140,15 +151,14 @@ final class FinderModel: ObservableObject {
         windowItems = []
         tabItems = []
         tabNotices = []
-        groupHeaders = [:]
         loading = []
         folded = [:]
+        overview = DesktopOverview()
+        rows = []
         mode = .windows
         results = []
         thumbnails = [:]
-        previewImage = nil
         query = ""
-        isPreviewing = false
     }
 
     /// A fresh list (after a window was closed, say): the query and the selected window are kept where possible.
@@ -156,9 +166,12 @@ final class FinderModel: ObservableObject {
         windowItems = items
         fold(items)
         loading.remove(.windows)
+        rebuildOverview()
         if mode == .windows {
             // Until the user does something, the list may still be a cached one; the choice follows the fresh order.
             refilter(keeping: interacted ? selected?.id : nil)
+        } else {
+            updateHeight()
         }
     }
 
@@ -168,8 +181,11 @@ final class FinderModel: ObservableObject {
         tabNotices = notices
         fold(tabs)
         loading.remove(.tabs)
+        rebuildOverview()
         if mode == .tabs {
             refilter(keeping: interacted ? selected?.id : nil)
+        } else {
+            updateHeight()
         }
     }
 
@@ -185,19 +201,20 @@ final class FinderModel: ObservableObject {
     func setMode(_ new: FinderMode) {
         guard new != mode else { return }
         mode = new
-        isPreviewing = false
-        previewImage = nil
         interacted = true
+        rebuildOverview()
         refilter(keeping: nil)
     }
 
     func removeTab(id: String) {
         tabItems.removeAll { $0.id == id }
+        rebuildOverview()
         refilter(keeping: nil, nearIndex: selection)
     }
 
     func remove(id: String) {
         windowItems.removeAll { $0.id == id }
+        rebuildOverview()
         refilter(keeping: nil, nearIndex: selection)
     }
 
@@ -206,7 +223,6 @@ final class FinderModel: ObservableObject {
     func type(_ text: String) {
         query += text
         interacted = true
-        isPreviewing = false
         refilter(keeping: nil)
     }
 
@@ -225,59 +241,94 @@ final class FinderModel: ObservableObject {
 
     // MARK: Selection
 
+    /// Left and right: the next or previous window in the order they are drawn, skipping the ones the text doesn't list.
     func move(_ step: Int) {
-        guard !results.isEmpty else { return }
-        selection = (selection + step % results.count + results.count) % results.count
-        interacted = true
+        let order = listedInViewOrder()
+        guard !order.isEmpty else { return }
+        let current = selected.flatMap { item in order.firstIndex(of: item.id) } ?? 0
+        select(order[(current + step % order.count + order.count) % order.count])
     }
 
-    /// Up and down move one row; at the first or last row they stay where they are.
-    func moveRow(_ rows: Int) {
-        guard !results.isEmpty else { return }
-        if activeLayout == .split {
-            move(rows)
-            return
+    /// Up and down: the nearest listed window in the rows above or below, in the same column if there is one.
+    func moveRow(_ direction: Int) {
+        guard let id = selected?.id else { return }
+        let listed = Set(listedInViewOrder())
+        guard let row = rows.firstIndex(where: { $0.contains(id) }), let column = rows[row].firstIndex(of: id) else { return }
+        var target = row + direction
+        while rows.indices.contains(target) {
+            let candidates = rows[target].enumerated().filter { listed.contains($0.element) }
+            if let best = candidates.min(by: { abs($0.offset - column) < abs($1.offset - column) }) {
+                select(best.element)
+                return
+            }
+            target += direction
         }
-        guard !isPreviewing else { return }
-        let target = selection + rows * FinderMetrics.columns
-        if results.indices.contains(target) {
-            selection = target
-        } else if rows > 0, selection / FinderMetrics.columns < (results.count - 1) / FinderMetrics.columns {
-            selection = results.count - 1
-        }
-        interacted = true
     }
 
-    /// The pointer is over a card. Ignored until the pointer really moves, so a list that opens under a resting
+    /// The pointer is over a window. Ignored until the pointer really moves, so a list that opens under a resting
     /// pointer doesn't select whatever is there.
-    func hover(_ index: Int) {
+    func hover(_ item: WindowItem) {
         if !pointerMoved {
             let now = NSEvent.mouseLocation
             guard hypot(now.x - openedPointer.x, now.y - openedPointer.y) > 3 else { return }
             pointerMoved = true
         }
-        guard index != selection, results.indices.contains(index) else { return }
-        selection = index
-        interacted = true
+        guard item.id != selected?.id else { return }
+        select(item.id)
     }
 
-    func togglePreview() {
-        guard selected != nil, activeLayout == .cards else { return }
-        isPreviewing.toggle()
-        previewImage = nil
-        interacted = true
-        updateHeight()
+    func setFavicon(_ image: NSImage, for host: String) {
+        favicons[host] = image
     }
 
     func setThumbnail(_ image: NSImage, for id: String) {
         thumbnails[id] = image
     }
 
-    func setPreview(_ image: NSImage?) {
-        previewImage = image
+    // MARK: Private
+
+    private func select(_ id: String) {
+        guard let index = results.firstIndex(where: { $0.id == id }) else { return }
+        selection = index
+        interacted = true
     }
 
-    // MARK: Private
+    private func listedInViewOrder() -> [String] {
+        let listed = Set(results.map(\.id))
+        return rows.flatMap { $0 }.filter { listed.contains($0) }
+    }
+
+    private func rebuildOverview() {
+        let started = Date()
+        let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode)
+        overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode)
+        rows = Self.rows(of: overview, mode: mode, columns: columns)
+        let took = Date().timeIntervalSince(started) * 1000
+        if took > 8 { FinderLog.shared.note(String(format: "desktop overview built in %.0f ms", took)) }
+    }
+
+    /// The rows as they are drawn: windows in cards `columns` to a row for each desktop, tabs three to a row for each
+    /// browser window.
+    private static func rows(of overview: DesktopOverview, mode: FinderMode, columns: Int) -> [[String]] {
+        var result: [[String]] = []
+        func add(_ ids: [String], perRow: Int) {
+            var index = 0
+            while index < ids.count {
+                result.append(Array(ids[index..<min(index + perRow, ids.count)]))
+                index += perRow
+            }
+        }
+        for row in overview.rows {
+            for column in row.columns {
+                if mode == .windows {
+                    add(column.groups.flatMap { $0.items.map(\.id) }, perRow: columns)
+                } else {
+                    for group in column.groups { add(group.items.map(\.id), perRow: FinderMetrics.tabColumns) }
+                }
+            }
+        }
+        return result
+    }
 
     private func fold(_ list: [WindowItem]) {
         for item in list where folded[item.id] == nil { folded[item.id] = FoldedWindow(item) }
@@ -306,8 +357,6 @@ final class FinderModel: ObservableObject {
         } else {
             selection = defaultSelection()
         }
-        groupHeaders = mode == .tabs && !hasTypedText ? Self.headers(for: results) : [:]
-        if results.isEmpty { isPreviewing = false }
         updateHeight()
     }
 
@@ -321,47 +370,17 @@ final class FinderModel: ObservableObject {
         return results.count > 1 ? 1 : 0
     }
 
-    /// One header per browser window, in the order the tabs come.
-    private static func headers(for tabs: [WindowItem]) -> [String: TabGroupHeader] {
-        var result: [String: TabGroupHeader] = [:]
-        var index = 0
-        while index < tabs.count {
-            guard let first = tabs[index].tab else { index += 1; continue }
-            var end = index
-            while end < tabs.count, tabs[end].pid == tabs[index].pid, tabs[end].tab?.windowID == first.windowID { end += 1 }
-            let group = tabs[index..<end]
-            let active = group.first { $0.tab?.isActive == true }?.title
-            let named = first.windowName.isEmpty || first.windowName == active || group.contains { $0.title == first.windowName } ? nil : first.windowName
-            result[tabs[index].id] = TabGroupHeader(
-                browser: tabs[index].appName,
-                window: first.windowCount > 1 ? String(localized: "Window \(first.windowNumber)") : nil,
-                name: named,
-                count: group.count,
-                icon: tabs[index].icon
-            )
-            index = end
-        }
-        return result
-    }
-
+    /// The panel is as tall as what it holds, up to what the screen allows; beyond that the body scrolls.
     private func updateHeight() {
         var chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight
         if mode == .tabs, !tabNotices.isEmpty { chrome += FinderMetrics.noticeHeight }
-        let body: CGFloat
-        if results.isEmpty {
-            body = FinderMetrics.emptyHeight
-        } else if activeLayout == .split {
-            let cap = min(layout == .split ? maxVisibleRows : maxListRows, FinderMetrics.splitMaxRows)
-            let content = CGFloat(results.count) * FinderMetrics.rowHeight + CGFloat(groupHeaders.count) * FinderMetrics.groupHeaderHeight
-            let shown = min(content, CGFloat(cap) * FinderMetrics.rowHeight + CGFloat(min(groupHeaders.count, 1)) * FinderMetrics.groupHeaderHeight)
-            body = max(FinderMetrics.splitMinBody, shown + 2 * FinderMetrics.listPadding)
-        } else if isPreviewing {
-            body = FinderMetrics.previewHeight
-        } else {
-            let rows = (results.count + FinderMetrics.columns - 1) / FinderMetrics.columns
-            let shown = CGFloat(min(rows, maxVisibleRows))
-            body = shown * FinderMetrics.cardHeight + (shown - 1) * FinderMetrics.spacing + 2 * FinderMetrics.gridPadding
+        if items.isEmpty {
+            contentHeight = chrome + FinderMetrics.emptyHeight
+            return
         }
-        contentHeight = chrome + body
+        if !overview.isFlat { chrome += FinderMetrics.railHeight }
+        if !results.isEmpty { chrome += FinderMetrics.infoHeight }
+        let needed = overview.neededHeight(mode: mode, panelWidth: panelWidth, columns: columns)
+        contentHeight = chrome + max(FinderMetrics.minBody, min(needed, bodyBudget))
     }
 }

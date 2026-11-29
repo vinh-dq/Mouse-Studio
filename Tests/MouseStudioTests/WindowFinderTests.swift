@@ -135,10 +135,12 @@ private func window(_ id: String, _ app: String, _ title: String, bundle: String
 @Suite("Finder list")
 @MainActor
 struct FinderModelTests {
-    private func model(layout: FinderLayout = .cards, count: Int = 10) -> FinderModel {
+    /// One desktop, so the windows are a single list; `available` is the width the screen leaves.
+    private func model(size: FinderCardSize = .large, count: Int = 10, available: CGFloat = 1400) -> FinderModel {
         let model = FinderModel()
+        model.spaceLayout = { [] }
         let items = (0..<count).map { window("w\($0)", "App \($0)", "Window \($0)") }
-        model.begin(items: items, releaseKey: "⌥", showsPictures: false, layout: layout, maxVisibleRows: 3)
+        model.begin(items: items, releaseKey: "⌥", showsPictures: false, cardSize: size, availableWidth: available)
         return model
     }
 
@@ -169,14 +171,36 @@ struct FinderModelTests {
         #expect(model.selection == 5)
     }
 
-    @Test func theListMovesOneWindowAtATimeAndWraps() {
-        let model = model(layout: .split, count: 3)
-        model.moveRow(1)
+    @Test func theCardSizeSetsHowManyFitInARow() {
+        #expect(model(size: .large).columns == 4)
+        #expect(model(size: .medium).columns == 5)
+        #expect(model(size: .small).columns == 6)
+        let small = model(size: .small, count: 14)
+        small.moveRow(1)                       // from the second window, one row down
+        #expect(small.selection == 7)
+    }
+
+    @Test func thePanelShrinksToFitANarrowScreen() {
+        #expect(model(available: 1500).panelWidth == FinderMetrics.panelWidth)
+        #expect(model(available: 800).panelWidth == 800)
+    }
+
+    @Test func leftAndRightMoveOneWindowAtATimeAndWrap() {
+        let model = model(count: 3)
+        model.move(1)
         #expect(model.selection == 2)
-        model.moveRow(1)
+        model.move(1)
         #expect(model.selection == 0)
         model.move(-1)
         #expect(model.selection == 2)
+    }
+
+    @Test func upAndDownSkipWindowsTheTextDoesNotList() {
+        let model = model(count: 12)   // rows of four: 0-3, 4-7, 8-11
+        model.type("window 9")
+        #expect(model.results.first?.id == "w9")
+        model.moveRow(-1)              // nothing listed above
+        #expect(model.selected?.id == "w9")
     }
 
     @Test func closingAWindowKeepsTheSelectionNearby() {
@@ -194,15 +218,6 @@ struct FinderModelTests {
         model.move(1)
         model.replace(items: [window("x", "X", "x"), window("c", "C", "c"), window("b", "B", "b")])
         #expect(model.selected?.id == "c")
-    }
-
-    @Test func previewOnlyExistsForCards() {
-        let split = model(layout: .split)
-        split.togglePreview()
-        #expect(!split.isPreviewing)
-        let cards = model()
-        cards.togglePreview()
-        #expect(cards.isPreviewing)
     }
 
     @Test func choicesFromHistoryRaiseAWindow() {
@@ -294,6 +309,16 @@ struct BrowserTabParsingTests {
         #expect(windows[1].tabs.map(\.url) == ["about:blank"])
     }
 
+    @Test func readsAWindowsEdgesWhenTheBrowserGivesThem() {
+        let text = ["W\(us)11\(us)1\(us)normal\(us)\(us)174,38,1710,1052",
+                    "T\(us)a\(us)First\(us)https://one.example/",
+                    "W\(us)12\(us)1\(us)normal\(us)\(us)",
+                    "T\(us)b\(us)Second\(us)https://two.example/"].joined(separator: rs)
+        let windows = BrowserTabs.parse(text)
+        #expect(windows[0].bounds == CGRect(x: 174, y: 38, width: 1536, height: 1014))
+        #expect(windows[1].bounds == nil)
+    }
+
     @Test func titlesWithNewlinesAndEmptyAnswersAreSafe() {
         let text = "W\(us)1\(us)1\(us)normal\(us)\(rs)T\(us)k\(us)Two\nlines\(us)https://x.example"
         #expect(BrowserTabs.parse(text)[0].tabs[0].title == "Two\nlines")
@@ -381,13 +406,14 @@ struct TabSearchTests {
 struct FinderTabsModelTests {
     private func model(query: String = "") -> FinderModel {
         let model = FinderModel()
+        model.spaceLayout = { [] }
         let windows = [window("w1", "Safari", "Start"), window("w2", "Xcode", "AppModel")]
         let tabs = [
             tab("a", "Alpha", "https://a.example/", window: 1, index: 1),
             tab("b", "Bravo", "https://b.example/", window: 1, index: 2, active: true),
             tab("c", "Charlie", "https://c.example/", window: 2, index: 1, name: "research"),
         ]
-        model.begin(items: windows, releaseKey: "⌥", showsPictures: false, layout: .cards, maxVisibleRows: 3, mode: .windows, tabs: tabs, maxListRows: 6)
+        model.begin(items: windows, releaseKey: "⌥", showsPictures: false, mode: .windows, tabs: tabs)
         if !query.isEmpty { model.type(query) }
         return model
     }
@@ -403,33 +429,29 @@ struct FinderTabsModelTests {
         #expect(model.results.allSatisfy { $0.tab == nil })
     }
 
-    @Test func tabsAlwaysUseTheListWithDetailsAndStartOnTheCurrentTab() {
+    @Test func tabsStartOnTheCurrentTab() {
         let model = model()
-        #expect(model.activeLayout == .cards)
         model.setMode(.tabs)
-        #expect(model.activeLayout == .split)
-        #expect(model.panelWidth == FinderMetrics.splitWidth)
         #expect(model.selected?.id == "b")
-        model.togglePreview()
-        #expect(!model.isPreviewing)
+        #expect(model.panelWidth == FinderMetrics.panelWidth)
     }
 
-    @Test func eachBrowserWindowGetsAHeaderUntilSomethingIsTyped() {
+    @Test func tabsAreGroupedByBrowserWindowAndStayOnScreenWhileTyping() {
         let model = model()
         model.setMode(.tabs)
-        #expect(Set(model.groupHeaders.keys) == ["a", "c"])
-        #expect(model.groupHeaders["a"]?.count == 2)
-        #expect(model.groupHeaders["a"]?.window == String(localized: "Window 1"))
-        #expect(model.groupHeaders["c"]?.name == "research")
+        let groups = model.overview.rows[0].columns[0].groups
+        #expect(groups.map { $0.items.map(\.id) } == [["a", "b"], ["c"]])
         model.type("alp")
-        #expect(model.groupHeaders.isEmpty)
         #expect(model.results.map(\.id) == ["a"])
         #expect(model.selection == 0)
+        // What doesn't match is still drawn (faded), so the overview keeps all three tabs.
+        #expect(model.overview.rows[0].columns[0].count == 3)
     }
 
     @Test func tabsThatArriveLaterFillAnEmptyList() {
         let model = FinderModel()
-        model.begin(items: [], releaseKey: nil, showsPictures: false, layout: .split, maxVisibleRows: 6, mode: .tabs)
+        model.spaceLayout = { [] }
+        model.begin(items: [], releaseKey: nil, showsPictures: false, mode: .tabs)
         model.setLoading(.tabs, true)
         #expect(model.isLoading && model.results.isEmpty)
         model.replace(tabs: [tab("a", "Alpha", "https://a.example/", active: true)], notices: [.needsAccess("Safari")])
@@ -445,7 +467,7 @@ struct FinderTabsModelTests {
         #expect(model.results.map(\.id) == ["a", "c"])
         #expect(model.windowItems.count == 2)
         #expect(model.selected != nil)
-        #expect(model.groupHeaders["a"]?.count == 1)
+        #expect(model.overview.rows[0].columns[0].groups.first?.items.count == 1)
     }
 
     @Test func listsOfTheOtherKindDoNotDisturbTheOneShown() {

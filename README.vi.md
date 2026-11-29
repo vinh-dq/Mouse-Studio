@@ -13,7 +13,7 @@
 </p>
 
 Mouse Studio là ứng dụng macOS nhỏ gọn (Swift + SwiftUI), nằm ở thanh menu, dùng được với mọi hãng chuột.
-Mọi dữ liệu chỉ nằm trên máy Mac của bạn, không gửi đi đâu cả.
+Mọi dữ liệu chỉ nằm trên máy Mac của bạn. Thứ duy nhất có thể gửi đi là tên một trang web, để lấy logo trong danh sách tab, và bạn có thể tắt việc này.
 
 ## Mục lục
 - [Bạn làm được gì](#bạn-làm-được-gì)
@@ -37,7 +37,7 @@ Mọi dữ liệu chỉ nằm trên máy Mac của bạn, không gửi đi đâu
 | **Phím khi lăn** | ⇧ cuộn ngang, ⌘ zoom, ⌃ cuộn nhanh, ⌥ cuộn chậm chính xác (đổi được). |
 | **Bỏ qua một số ứng dụng** | Tắt Mouse Studio trong game, máy tính từ xa và máy ảo. |
 | **Tìm cửa sổ** | Giữ Option bên phải, gõ một phần tiêu đề cửa sổ, thả phím để chuyển tới đó. Danh sách kính có ảnh xem trước. |
-| **Tìm tab** | Nhấn phím tắt lần nữa (hoặc nhấn ⇥) để tìm trong các tab của Safari, Chrome và trình duyệt Chromium khác, rồi nhảy đúng tới tab đó. |
+| **Tìm tab** | Nhấn ⇥ trong danh sách (hoặc dùng phím tắt tìm tab) để tìm trong các tab của Safari, Chrome và trình duyệt Chromium khác, rồi nhảy đúng tới tab đó. |
 | **Cài đặt riêng cho từng chuột** | Tắt Mouse Studio cho một chuột, hoặc cho nó tốc độ và Kéo để cuộn riêng. |
 | **Thanh menu** | Tạm dừng, đảo chiều cuộn hoặc bỏ qua ứng dụng đang mở chỉ với một cú nhấp. |
 | **Tiếng Anh và tiếng Việt** | Chọn ngôn ngữ trong tab Chung. |
@@ -164,6 +164,13 @@ Thả phím chỉ chuyển cửa sổ khi bạn đã gõ, đã chọn hoặc đa
 và chụp ảnh khi danh sách đang mở. Cửa sổ ở màn hình nền khác chỉ hiện khi đã cho phép Ghi màn hình.
 Bạn cũng có thể mở danh sách bằng một nút chuột bất kỳ: thêm cử chỉ và chọn **Tìm cửa sổ**.
 
+**Các màn hình nền.** Khi có nhiều hơn một màn hình nền (hoặc nhiều màn hình), danh sách được gom theo từng màn hình nền, xếp
+từ trên xuống theo đúng thứ tự trong Mission Control, và một hàng chip ở trên cùng để nhảy tới từng màn hình nền. Ở danh sách tab,
+mỗi màn hình nền chứa các cửa sổ trình duyệt kèm tab của chúng. Tên hiện đầy đủ, tối đa hai dòng. Khi gõ tìm, mục không khớp
+mờ đi nhưng vẫn hiện, và màn hình nền không có kết quả thu lại còn một dòng tiêu đề. Màn hình nền của một cửa sổ trình duyệt
+được xác định từ vị trí cửa sổ trên màn hình; cửa sổ nào không khớp được nằm đầu tiên, ở mục "Chưa rõ màn hình nền", còn cửa sổ
+đã thu nhỏ nằm ở "Đã thu nhỏ hoặc ẩn".
+
 #### Tìm tab
 
 <img src="docs/images/vi/finder-tabs.png" width="640" alt="Danh sách tab, xếp theo cửa sổ trình duyệt">
@@ -173,19 +180,18 @@ Bạn chọn cách nào tiện nhất; các cách không xung đột với nhau:
 
 | Thao tác | Kết quả |
 |---|---|
-| Nhấn **phím tắt tìm cửa sổ** lần thứ hai | Danh sách chuyển từ cửa sổ sang tab (chữ đã gõ được giữ lại). Nhấn lần thứ ba để đóng. |
-| Nhấn **⇥** (Tab) | Chuyển qua lại giữa cửa sổ và tab. Chọn bằng phím mũi tên. |
+| Nhấn **⇥** (Tab) | Chuyển qua lại giữa cửa sổ và tab (chữ đã gõ được giữ lại). Chọn bằng phím mũi tên. |
 | Bấm **Cửa sổ** hoặc **Tab** trên dòng tìm kiếm | Chuyển như trên, bằng chuột. |
 | Nhấn **phím tắt tìm tab** (ghi trong Cửa sổ → Tìm tab) | Mở danh sách ngay ở phần tab. Nhấn lần nữa để đóng; nếu đang ở danh sách cửa sổ thì chuyển sang tab. |
 
-Giữ phím chỉ mở danh sách cửa sổ. Hai phím tắt phải khác nhau.
+Giữ phím và phím tắt tìm cửa sổ chỉ mở danh sách cửa sổ; nhấn lại phím tắt tìm cửa sổ thì đóng danh sách. Hai phím tắt phải khác nhau. Việc giữ phím có công tắc riêng trong **Cửa sổ → Tìm cửa sổ**: tắt đi thì hai phím tắt vẫn dùng được.
 Tab được xếp theo từng cửa sổ trình duyệt (cửa sổ bạn đang dùng ở đầu), tab hiện tại của mỗi cửa sổ có chấm xanh, và danh sách mở sẵn ở tab bạn đang đứng.
 Khi gõ, kết quả khớp nhất lên đầu trên mọi cửa sổ; việc tìm xét cả tiêu đề **lẫn** địa chỉ (`docs sheets`, `github pulls`).
 <img src="docs/images/vi/finder-tabs-search.png" width="640" alt="Danh sách tab, lọc theo chữ đã gõ">
 
 Nhấn ↩ là Mouse Studio chọn đúng tab đó, đưa cửa sổ của nó lên và chuyển tới màn hình nền chứa cửa sổ. Tab trong cửa sổ riêng tư vẫn hiện, nhưng lựa chọn của bạn ở đó không bao giờ được ghi nhớ.
 
-macOS sẽ hỏi một lần cho mỗi trình duyệt xem Mouse Studio có được điều khiển nó không (**Tự động hóa**). Mouse Studio chỉ đọc tiêu đề và địa chỉ khi danh sách đang mở; không có gì được lưu hay gửi đi.
+macOS sẽ hỏi một lần cho mỗi trình duyệt xem Mouse Studio có được điều khiển nó không (**Tự động hóa**). Mouse Studio chỉ đọc tiêu đề và địa chỉ khi danh sách đang mở và không lưu lại. Logo trang web là ngoại lệ duy nhất: tên trang (ví dụ `docs.google.com`, không bao giờ là địa chỉ đầy đủ và không gửi từ cửa sổ riêng tư) được gửi một lần tới dịch vụ favicon của Google, logo được lưu trong `~/Library/Caches` nên trang đó không bị hỏi lại. Tắt bằng **Hiện logo trang web** trong **Cửa sổ → Tìm tab**; khi đó tab hiện chữ cái.
 Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài đặt** đưa bạn tới Quyền riêng tư & Bảo mật → Tự động hóa. Firefox chưa tìm được vì không có cách chính thức để đọc tab của nó.
 
 <br clear="all">
@@ -193,7 +199,7 @@ Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài �
 <img src="docs/images/vi/finder-search.png" width="640" alt="Danh sách cửa sổ, đã lọc theo chữ gõ">
 
 Mỗi cửa sổ cho biết nó nằm ở màn hình nền (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
-Trong tab, mục **Giao diện** cho chọn danh sách kèm ảnh lớn của cửa sổ đang chọn, hoặc dạng thẻ.
+Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền từ trên xuống. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ, 4 đến 6 thẻ mỗi hàng) trong **Cửa sổ → Giao diện**. Tên đầy đủ của thẻ đang chọn luôn hiện ở dòng dưới cùng.
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 
@@ -253,7 +259,7 @@ Bản cài mới bắt đầu với thiết lập sau (bạn đổi được t�
 
 ## Riêng tư và an toàn
 
-- Không có mã mạng. Cài đặt lưu ở `~/Library/Application Support/Mouse Studio` (chỉ bạn đọc được).
+- Mạng chỉ dùng để lấy logo trang web cho danh sách tab (chỉ gửi tên trang, mỗi trang một lần, tắt bằng **Hiện logo trang web**). Cài đặt lưu ở `~/Library/Application Support/Mouse Studio` (chỉ bạn đọc được).
 - Nút nào Mouse Studio đã chặn lúc nhấn thì cũng chặn lúc thả, nên nút không bao giờ bị kẹt.
 - Nút trái và nút phải cần phím bổ trợ; nhấp đúp không bao giờ bị đổi trên hai nút này.
 - Phím bổ trợ phải khớp chính xác; không có cử chỉ nào khớp thì chuột không bị can thiệp.

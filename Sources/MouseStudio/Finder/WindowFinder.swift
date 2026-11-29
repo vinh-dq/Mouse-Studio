@@ -64,7 +64,6 @@ final class WindowFinder {
     private let thumbnailer = WindowThumbnailer()
     private var prepareTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
-    private var previewTask: Task<Void, Never>?
 
     private init() {}
 
@@ -92,6 +91,7 @@ final class WindowFinder {
             }
         }
         model.onCommit = { [unowned self] index in commit(index: index) }
+        model.onCommitItem = { [unowned self] item in commit(item: item) }
         model.onSetMode = { [unowned self] mode in mode == .tabs ? showTabs() : showWindows() }
         model.boosterFor = { [unowned self] query in
             guard settings.rememberChoices else { return { _ in 0 } }
@@ -109,28 +109,18 @@ final class WindowFinder {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.resizePanel() }
             .store(in: &cancellables)
-        model.$selection
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.selectionChanged() }
-            .store(in: &cancellables)
         model.$mode
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.resizePanel() }
-            .store(in: &cancellables)
-        model.$isPreviewing
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.selectionChanged() }
             .store(in: &cancellables)
     }
 
     func apply(_ settings: WindowFinderSettings) {
         self.settings = settings
         FinderTrigger.shared.configure(isEnabled: settings.isEnabled, key: settings.key)
-        FinderHotKey.shared.register(settings.isEnabled ? settings.shortcut : nil, for: .windows)
-        FinderHotKey.shared.register(settings.isEnabled && settings.tabsEnabled ? settings.tabShortcut : nil, for: .tabs)
+        FinderHotKey.shared.register(settings.shortcut, for: .windows)
+        FinderHotKey.shared.register(settings.tabsEnabled ? settings.tabShortcut : nil, for: .tabs)
         if !settings.isEnabled { cancelPending() }
     }
 
@@ -144,15 +134,9 @@ final class WindowFinder {
         if isShown { close() } else { present(byHold: false) }
     }
 
-    /// The windows shortcut: opens the windows, and pressed again goes on to the tabs, and once more closes.
+    /// The windows shortcut: opens the windows, and pressed again closes. Tabs have their own shortcut (or ⇥ in the list).
     private func windowsShortcutPressed() {
-        if !isShown {
-            present(byHold: false)
-        } else if model.mode == .windows, settings.tabsEnabled {
-            showTabs()
-        } else {
-            close()
-        }
+        if isShown { close() } else { present(byHold: false) }
     }
 
     /// The tabs shortcut: opens the tabs, switches to them from the windows, or closes when already there.
@@ -302,28 +286,25 @@ final class WindowFinder {
         let screen = Self.screenUnderPointer()
         let showsPictures = settings.showPreviews && WindowThumbnailer.hasAccess
         let visible = screen.visibleFrame
-        let layout = settings.layout
-        let room = visible.height * 0.78 - 2 * FinderMetrics.inset - FinderMetrics.searchHeight - FinderMetrics.hintHeight
-        let listRows = max(1, Int(room / FinderMetrics.rowHeight))
-        let rows = layout == .split
-            ? listRows
-            : min(3, Int(room / (FinderMetrics.cardHeight + FinderMetrics.spacing)))
+        // The panel starts high and may be tall, so many windows are seen at once; beyond that the body scrolls.
+        let chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight + FinderMetrics.railHeight + FinderMetrics.infoHeight + FinderMetrics.noticeHeight
+        let budget = max(FinderMetrics.minBody, visible.height * 0.9 - 2 * FinderMetrics.inset - chrome)
         model.isVisible = false
         model.begin(
             items: items,
             releaseKey: byHold ? settings.key.symbol : nil,
             showsPictures: showsPictures,
-            layout: layout,
-            maxVisibleRows: max(1, rows),
             mode: mode,
             tabs: tabs,
-            maxListRows: listRows,
-            tabsEnabled: settings.tabsEnabled
+            tabsEnabled: settings.tabsEnabled,
+            cardSize: settings.cardSize,
+            bodyBudget: budget,
+            availableWidth: visible.width - 2 * FinderMetrics.inset
         )
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panelTop = visible.maxY - visible.height * 0.16
+        panelTop = visible.maxY - visible.height * 0.06
         panel.setFrame(frame(for: model.contentHeight, on: screen), display: false)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -335,7 +316,6 @@ final class WindowFinder {
             Task { @MainActor in self?.close() }
         }
         if showsPictures && !FinderDemo.isActive && mode == .windows { loadThumbnails() }
-        selectionChanged()
     }
 
     // MARK: Tabs
@@ -348,9 +328,15 @@ final class WindowFinder {
         let fresh = tabCache.flatMap { Date().timeIntervalSince($0.date) < 30 ? $0.snapshot : nil }
         let windows = cache?.items ?? []
         show(windows, byHold: false, mode: .tabs, tabs: fresh?.items ?? [])
-        if let fresh { model.replace(tabs: fresh.items, notices: fresh.notices) } else { model.setLoading(.tabs, true) }
+        if let fresh {
+            model.replace(tabs: fresh.items, notices: fresh.notices)
+            loadFavicons(for: fresh.items)
+        } else {
+            model.setLoading(.tabs, true)
+        }
         if cache == nil { model.setLoading(.windows, true) }
         refreshTabs(session: current)
+        refreshWindowsForTabs(session: current)
     }
 
     /// From the windows to the tabs, keeping what was typed.
@@ -359,10 +345,26 @@ final class WindowFinder {
         // The key that was held to open the windows has nothing to do with the tabs.
         openedByHold = false
         model.dropReleaseKey()
-        if let cached = tabCache?.snapshot { model.replace(tabs: cached.items, notices: cached.notices) } else { model.setLoading(.tabs, true) }
+        if let cached = tabCache?.snapshot {
+            model.replace(tabs: cached.items, notices: cached.notices)
+            loadFavicons(for: cached.items)
+        } else {
+            model.setLoading(.tabs, true)
+        }
         model.setMode(.tabs)
-        selectionChanged()
         refreshTabs(session: session)
+        refreshWindowsForTabs(session: session)
+    }
+
+    /// The windows list says which desktop each browser window is on, which is where its tabs are; it is read in the
+    /// background while the tabs are, and the overview follows when it arrives.
+    private func refreshWindowsForTabs(session current: Int) {
+        Task { [weak self] in
+            guard let self else { return }
+            let items = await fetchSnapshot()
+            guard isShown, session == current else { return }
+            model.replace(items: items)
+        }
     }
 
     private func switchMode() {
@@ -374,7 +376,6 @@ final class WindowFinder {
         guard isShown, model.mode == .tabs else { return }
         if let cache { model.replace(items: cache.items) } else { model.setLoading(.windows, true) }
         model.setMode(.windows)
-        selectionChanged()
         let current = session
         Task { [weak self] in
             guard let self else { return }
@@ -410,7 +411,19 @@ final class WindowFinder {
             FinderLog.shared.note(String(format: "listed %d tabs in %.0f ms", snapshot.items.count, Date().timeIntervalSince(started) * 1000))
             guard isShown, session == current else { return }
             model.replace(tabs: snapshot.items, notices: snapshot.notices)
+            loadFavicons(for: snapshot.items)
         }
+    }
+
+    /// Brings the logos of the tabs' websites: those already kept at once, the rest from the favicon service. Only the
+    /// site's name is sent, never one from a private window, and each site is asked about once.
+    func loadFavicons(for tabs: [WindowItem]) {
+        guard settings.showSiteLogos else { return }
+        let hosts = tabs.compactMap { item -> String? in
+            guard let tab = item.tab, !tab.isPrivate, !tab.host.isEmpty else { return nil }
+            return tab.host
+        }
+        FaviconStore.shared.load(hosts) { [weak self] host, image in self?.model.setFavicon(image, for: host) }
     }
 
     private func makePanel() -> FinderPanel {
@@ -452,7 +465,6 @@ final class WindowFinder {
         session += 1
         let closing = session
         thumbnailTask?.cancel()
-        previewTask?.cancel()
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         model.isVisible = false
@@ -465,7 +477,10 @@ final class WindowFinder {
 
     private func commit(index: Int) {
         guard model.results.indices.contains(index) else { return close() }
-        let item = model.results[index]
+        commit(item: model.results[index])
+    }
+
+    private func commit(item: WindowItem) {
         if settings.rememberChoices { (item.tab != nil ? tabHistory : history).record(query: model.query, item: item) }
         close()
         if item.tab != nil { BrowserTabs.switchTo(item) } else { WindowActions.focus(item) }
@@ -480,7 +495,7 @@ final class WindowFinder {
 
         switch event.keyCode {
         case 53: // esc
-            if model.isPreviewing { model.togglePreview() } else { close() }
+            close()
             return true
         case 36, 76: // return, enter
             commit(index: model.selection)
@@ -494,7 +509,7 @@ final class WindowFinder {
         case 126: model.moveRow(-1); return true
         case 49: // space
             if command { return true }
-            if model.layout == .cards && model.query.isEmpty { model.togglePreview() } else if !model.query.isEmpty { model.type(" ") }
+            if !model.query.isEmpty { model.type(" ") }
             return true
         case 51: // delete
             if command {
@@ -563,11 +578,12 @@ final class WindowFinder {
         thumbnailTask?.cancel()
         // The chosen window first, then the rest in the order they appear.
         let chosen = model.selected?.id
-        let ordered = model.results.filter { $0.id == chosen } + model.results.filter { $0.id != chosen }
+        let inView = model.itemsInViewOrder
+        let ordered = inView.filter { $0.id == chosen } + inView.filter { $0.id != chosen }
         let targets = ordered.compactMap { item in item.windowID.map { (item.id, $0) } }
         let thumbnailer = self.thumbnailer
         let preparing = prepareTask
-        let width = FinderMetrics.cardWidth
+        let width = FinderMetrics.cardWidth(panelWidth: model.panelWidth, columns: model.columns)
         thumbnailTask = Task { [weak self] in
             if let preparing { await preparing.value } else { await thumbnailer.prepare() }
             var index = 0
@@ -583,22 +599,6 @@ final class WindowFinder {
                     }
                 }
             }
-        }
-    }
-
-    /// Asks for a larger picture of the selected window while the quick look is open.
-    private func selectionChanged() {
-        previewTask?.cancel()
-        guard isShown, !FinderDemo.isActive, model.mode == .windows, model.isPreviewing || model.layout == .split, model.showsPictures, let windowID = model.selected?.windowID else { return }
-        model.setPreview(nil)
-        let thumbnailer = self.thumbnailer
-        previewTask = Task { [weak self] in
-            // Moving quickly through the list shouldn't take a large picture of every window on the way.
-            try? await Task.sleep(for: .milliseconds(70))
-            guard !Task.isCancelled else { return }
-            let image = await thumbnailer.image(of: windowID, width: 900)
-            guard !Task.isCancelled, let self, self.model.selected?.windowID == windowID else { return }
-            self.model.setPreview(image)
         }
     }
 }
