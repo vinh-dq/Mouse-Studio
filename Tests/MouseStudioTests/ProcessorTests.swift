@@ -879,7 +879,7 @@ struct WheelTests {
         let plain = harness(); plain.send(.scroll, button: .left, wheelLines: CGPoint(x: 0, y: 1)); plain.run(seconds: 1.5)
         let swift = harness(); swift.send(.scroll, button: .left, modifiers: [.control], wheelLines: CGPoint(x: 0, y: 1)); swift.run(seconds: 1.5)
         let precise = harness(); precise.send(.scroll, button: .left, modifiers: [.option], wheelLines: CGPoint(x: 0, y: 1)); precise.run(seconds: 1.5)
-        #expect(total(swift).y == 3 * total(plain).y)
+        #expect(total(swift).y == 2 * total(plain).y)
         #expect(abs(total(precise).y - Int(0.3 * Double(total(plain).y))) <= 1)
     }
 

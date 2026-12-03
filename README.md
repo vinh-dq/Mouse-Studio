@@ -117,7 +117,7 @@ Three pages, switched with the pill at the top.
 - **Acceleration** – at 0% every notch is equal; raise it so quick spins travel further.
 - **Zoom step** – how much each wheel click zooms while you hold a zoom button or key. Every click counts, so five quick clicks zoom five steps.
 - **Direction** – reverse vertical and horizontal scrolling for the wheel (Trackpad and Magic Mouse are never touched).
-- **Hold a Key While Scrolling** – click a box, hold the keys you want, let go. Four jobs: scroll sideways, zoom, scroll swiftly (×3), scroll precisely (×0.3).
+- **Hold a Key While Scrolling** – click a box, hold the keys you want, let go. Four jobs: scroll sideways, zoom, scroll swiftly (×2), scroll precisely (×0.3).
 
 <br clear="all">
 
