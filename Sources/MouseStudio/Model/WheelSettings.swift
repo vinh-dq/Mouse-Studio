@@ -16,7 +16,7 @@ enum WheelModifierAction: String, CaseIterable, Sendable {
     /// Distance multiplier for the two speed actions.
     var speedFactor: Double {
         switch self {
-        case .swift: 3
+        case .swift: 2
         case .precise: 0.3
         default: 1
         }

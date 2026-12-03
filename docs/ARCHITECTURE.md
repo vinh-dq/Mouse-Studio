@@ -39,7 +39,7 @@ UI (SwiftUI)  ──►  AppModel ──►  ConfigStore (rules, autosave)
   blend into the running glide; reversing cancels what was left. The system's own wheel acceleration is removed at the event tap
   (scrolling uses the amount macOS reports: the first click of a burst is ~0.1 line and later ones up to ~14, so early clicks are gentle and later ones travel further. Zoom uses only the direction, one fixed step per click, because 0.1 line is below what Chrome reacts to and 14 lines would be a 65% jump),  the optional Acceleration setting is the
   only speed-dependent part (up to 4× by recent notch rate, default off).
-- **Keyboard modifiers on the wheel:** `WheelSettings` assigns keys to four jobs (sideways ⇧, zoom ⌘, swift ⌃ ×3,
+- **Keyboard modifiers on the wheel:** `WheelSettings` assigns keys to four jobs (sideways ⇧, zoom ⌘, swift ⌃ ×2,
   precise ⌥ ×0.3; defaults as in brackets, each removable/reassignable). A job consumes its keys; unassigned keys are
   passed on with the posted scroll events. Zoom opens a pinch with a zero-size `began` and lingers 200 ms so quick
   clicks form one gesture; while the button is held the pinch stays open (one primer per hold, not per notch) and closes on release.

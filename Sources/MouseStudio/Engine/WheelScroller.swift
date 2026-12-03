@@ -31,7 +31,9 @@ final class WheelScroller {
     /// are passed on to the app, so ⌘-scroll and the like still work, in the same direction as a plain turn.
     func scroll(lines: CGPoint, settings: WheelSettings, modifiers: ModifierSet = [], action: WheelModifierAction? = nil) {
         let speedFactor = CGFloat(action?.speedFactor ?? 1)
-        let acceleration = action == nil ? settings.acceleration : 0
+        // Swift scrolling keeps the wheel's acceleration, so spinning fast with the key held is faster still;
+        // the other jobs (sideways, precise) are fixed-distance.
+        let acceleration = (action == nil || action == .swift) ? settings.acceleration : 0
         let scale = Self.pointsPerLine * CGFloat(settings.speed) * speedFactor * CGFloat(boost(acceleration))
         var delta = CGPoint(
             x: lines.x * scale * (settings.reverseHorizontal ? -1 : 1),

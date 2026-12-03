@@ -117,7 +117,7 @@ Có ba trang, chuyển bằng thanh viên thuốc ở trên cùng.
 - **Tăng tốc** – ở mức 0%, mọi nấc lăn đi một đoạn như nhau; tăng lên để lăn nhanh thì cuộn xa hơn.
 - **Mức zoom mỗi nấc** – mỗi nấc lăn phóng to hoặc thu nhỏ bao nhiêu khi bạn giữ nút hoặc phím zoom. Mỗi nấc đều được tính, nên lăn nhanh năm nấc sẽ zoom năm bước.
 - **Chiều cuộn** – đảo chiều cuộn dọc và ngang cho con lăn (Trackpad và Magic Mouse không bao giờ bị thay đổi).
-- **Giữ phím khi lăn** – bấm vào một ô, giữ các phím bạn muốn rồi thả ra. Bốn việc: cuộn ngang, zoom, cuộn nhanh (×3), cuộn chậm chính xác (×0,3).
+- **Giữ phím khi lăn** – bấm vào một ô, giữ các phím bạn muốn rồi thả ra. Bốn việc: cuộn ngang, zoom, cuộn nhanh (×2), cuộn chậm chính xác (×0,3).
 
 <br clear="all">
 
