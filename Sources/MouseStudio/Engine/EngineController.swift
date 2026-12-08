@@ -151,11 +151,20 @@ final class EngineController {
     /// Only touched on the tap thread.
     private var wasCapturing = false
 
-    private var activity: NSObjectProtocol?
-    /// Ends the "don't nap" activity a few seconds after the last mouse event.
+    /// .latencyCritical — prevents CPU throttling during 120 Hz animation frames (scroll, drag, zoom).
+    /// Held only while animation is likely running; ends shortly after the last event.
+    private var animationActivity: NSObjectProtocol?
+    private var animationActivityEnd: DispatchWorkItem?
+    /// .userInitiatedAllowingIdleSystemSleep only — prevents App Nap so the event tap stays sharp,
+    /// but allows the CPU to throttle between frames when no animation is running.
+    private var eventActivity: NSObjectProtocol?
+    private var eventActivityEnd: DispatchWorkItem?
+
     private let activityQueue = DispatchQueue(label: "MouseStudio.activity")
-    private var activityEnd: DispatchWorkItem?
-    private static let activityLinger: TimeInterval = 3
+    /// How long to keep .latencyCritical after the last event. Covers scroll momentum decay (~500 ms).
+    private static let animationActivityLinger: TimeInterval = 1.0
+    /// How long to keep the lighter activity after the last event. Keeps timers sharp for fast re-use.
+    private static let eventActivityLinger: TimeInterval = 3.0
 
     /// Bundle identifier of the app in front, kept up to date from workspace notifications (cheap to read per event).
     private let frontmost = OSAllocatedUnfairLock<String?>(initialState: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
@@ -199,8 +208,9 @@ final class EngineController {
         if let frontmostObserver { NSWorkspace.shared.notificationCenter.removeObserver(frontmostObserver) }
         frontmostObserver = nil
         activityQueue.async { [self] in
-            activityEnd?.cancel()
-            endLowLatencyActivity()
+            animationActivityEnd?.cancel()
+            eventActivityEnd?.cancel()
+            endAllActivities()
         }
         CGAssociateMouseAndMouseCursorPosition(1)
     }
@@ -209,28 +219,51 @@ final class EngineController {
     /// Mouse events still wake the app, but the 120 Hz frames behind smooth scrolling, Drag Scroll and zoom run
     /// on timers; a napping app gets them late and uneven, which looks like stutter or a zoom that stops responding
     /// after a few quiet seconds.
-    /// Held only while the mouse is in use and for `activityLinger` after, so an idle menu-bar app can rest.
+    ///
+    /// Two-tier activity:
+    /// 1. .latencyCritical (animationActivity) — prevents CPU throttling during active animation.
+    ///    Ends 1 s after the last event: enough to cover scroll momentum but not wasteful during idle.
+    /// 2. .userInitiatedAllowingIdleSystemSleep (eventActivity) — prevents App Nap only.
+    ///    Held for 3 s so the event tap stays sharp for quick re-use, but the CPU can throttle freely.
     private func noteActivity() {
         activityQueue.async { [self] in
-            beginLowLatencyActivity()
-            activityEnd?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.endLowLatencyActivity() }
-            activityEnd = work
-            activityQueue.asyncAfter(deadline: .now() + Self.activityLinger, execute: work)
+            if animationActivity == nil {
+                animationActivity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                    reason: "Mouse animation frames"
+                )
+            }
+            animationActivityEnd?.cancel()
+            let animWork = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let a = self.animationActivity { ProcessInfo.processInfo.endActivity(a) }
+                self.animationActivity = nil
+            }
+            animationActivityEnd = animWork
+            activityQueue.asyncAfter(deadline: .now() + Self.animationActivityLinger, execute: animWork)
+
+            if eventActivity == nil {
+                eventActivity = ProcessInfo.processInfo.beginActivity(
+                    options: .userInitiatedAllowingIdleSystemSleep,
+                    reason: "Handling mouse input"
+                )
+            }
+            eventActivityEnd?.cancel()
+            let eventWork = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let a = self.eventActivity { ProcessInfo.processInfo.endActivity(a) }
+                self.eventActivity = nil
+            }
+            eventActivityEnd = eventWork
+            activityQueue.asyncAfter(deadline: .now() + Self.eventActivityLinger, execute: eventWork)
         }
     }
 
-    private func beginLowLatencyActivity() {
-        guard activity == nil else { return }
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "Handling mouse input"
-        )
-    }
-
-    private func endLowLatencyActivity() {
-        if let activity { ProcessInfo.processInfo.endActivity(activity) }
-        activity = nil
+    private func endAllActivities() {
+        if let a = animationActivity { ProcessInfo.processInfo.endActivity(a) }
+        animationActivity = nil
+        if let a = eventActivity { ProcessInfo.processInfo.endActivity(a) }
+        eventActivity = nil
     }
 
     func update(_ config: AppConfig) {
