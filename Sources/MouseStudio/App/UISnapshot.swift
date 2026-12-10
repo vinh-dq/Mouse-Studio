@@ -1,0 +1,44 @@
+#if DEBUG
+import AppKit
+
+/// Debug only: draws the settings window, one tab after another, into PNG files, then quits. Lets the layout be checked
+/// without Screen Recording permission. Run: MS_SNAPSHOT_DIR=/some/folder .build/debug/MouseStudio
+enum UISnapshot {
+    @MainActor
+    static func run(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let tabs = AppTab.allCases
+        func step(_ index: Int) {
+            guard index < tabs.count else { NSApp.terminate(nil); return }
+            UserDefaults.standard.set(tabs[index].rawValue, forKey: "selectedTab")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                if let window = NSApp.windows.first(where: { $0.title.isEmpty == false && $0.contentView != nil && $0.isVisible }),
+                   let frame = window.contentView?.superview {
+                    let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)!
+                    frame.cacheDisplay(in: frame.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(index)-\(tabs[index].rawValue).png"))
+                }
+                if index == 0, let root = NSApp.windows.first(where: { $0.title.isEmpty == false && $0.isVisible })?.contentView?.superview {
+                    var lines: [String] = []
+                    func walk(_ v: NSView, _ depth: Int) {
+                        let name = String(describing: type(of: v))
+                        var extra = ""
+                        if let t = v as? NSTableView { extra = " rows=\(t.numberOfRows) frame=\(t.frame)" }
+                        if depth < 14, name.contains("Table") || name.contains("Outline") || name.contains("Sidebar") || name.contains("Glass") || name.contains("Split") || name.contains("Scroll") { lines.append(String(repeating: " ", count: depth) + name + " " + NSStringFromRect(v.frame) + extra) }
+                        v.subviews.forEach { walk($0, depth + 1) }
+                    }
+                    walk(root, 0)
+                    try? lines.joined(separator: "\n").write(toFile: "\(dir)/hierarchy.txt", atomically: true, encoding: .utf8)
+                    func firstTable(_ v: NSView) -> NSView? { if v is NSTableView { return v }; for c in v.subviews { if let f = firstTable(c) { return f } }; return nil }
+                    if let table = firstTable(root), let rep = table.bitmapImageRepForCachingDisplay(in: table.bounds) {
+                        table.cacheDisplay(in: table.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/sidebar-table.png"))
+                    }
+                }
+                step(index + 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { step(0) }
+    }
+}
+#endif
