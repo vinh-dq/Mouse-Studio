@@ -19,11 +19,19 @@ struct KeyboardLockDecider {
     private(set) var builtInTypes = Set<Int64>()
     private(set) var externalTypes = Set<Int64>()
     private(set) var lastSource: Source?
+    /// The most recent HID key *release*, to tell which keyboard a key-up event belongs to.
+    /// Time of the HID report that a press was already matched to; a flagged repeat can't claim it a second time.
+    private var consumedSourceTime: TimeInterval?
+    private(set) var lastUpSource: Source?
     private(set) var blockedCount = 0
     /// Keys whose press was swallowed and that are still held. Holding a key makes macOS repeat it, and a repeat carries
     /// no report of which keyboard it came from, so it follows the decision made for the press.
     private var blockedKeys = Set<Int64>()
+    /// Keys whose latest press passed (the other keyboard). Tracked apart from `blockedKeys` so that the same key held on
+    /// both keyboards at once keeps the Mac's copy blocked: a pass must never erase a block.
+    private var passedKeys = Set<Int64>()
     private var blockedMediaKeys = Set<Int>()
+    private var passedMediaKeys = Set<Int>()
     /// The last decisions, for the diagnostics report. Never holds which key it was, only what kind of event and the verdict.
     private(set) var recent: [String] = []
 
@@ -32,8 +40,13 @@ struct KeyboardLockDecider {
         if recent.count > 24 { recent.removeFirst(recent.count - 24) }
     }
 
-    mutating func noteHID(isBuiltIn: Bool, at time: TimeInterval) {
-        lastSource = Source(isBuiltIn: isBuiltIn, time: time)
+    mutating func noteHID(isBuiltIn: Bool, isDown: Bool = true, at time: TimeInterval) {
+        if isDown {
+            lastSource = Source(isBuiltIn: isBuiltIn, time: time)
+        } else {
+            lastUpSource = Source(isBuiltIn: isBuiltIn, time: time)
+            if lastSource?.isBuiltIn == isBuiltIn { lastSource = nil } // that keyboard's key is let go: its report is spent
+        }
     }
 
     /// The most recent HID report, if it is fresh enough to belong to the event being judged.
@@ -44,44 +57,90 @@ struct KeyboardLockDecider {
 
     /// True when a key press must be swallowed. When it can't be told, the key passes: being locked out is worse than a stray key.
     mutating func shouldBlockKey(keyboardType: Int64, keyCode: Int64 = -1, isRepeat: Bool = false, at time: TimeInterval) -> Bool {
-        if isRepeat {
-            let block = blockedKeys.contains(keyCode)
-            if block { blockedCount += 1 }
-            log("repeat type=\(keyboardType) -> \(block ? "block" : "pass")")
-            return block
-        }
-        let source = freshSource(at: time)
-        if let source {
-            if source.isBuiltIn { builtInTypes.insert(keyboardType) } else { externalTypes.insert(keyboardType) }
-        }
+        // One HID report belongs to one key event: a later event (the Mac's own repeat, or the re-press macOS sends when
+        // the other keyboard's key is let go) must not reuse it, or the Mac's keyboard type gets learned as the external one.
+        var source = freshSource(at: time)
+        if let s = source, s.time == consumedSourceTime { source = nil }
         let known: Bool?
         switch (builtInTypes.contains(keyboardType), externalTypes.contains(keyboardType)) {
         case (true, false): known = true
         case (false, true): known = false
         default: known = nil // never seen, or both keyboards use the same number
         }
-        let block = known ?? source?.isBuiltIn ?? false
-        if block { blockedCount += 1; blockedKeys.insert(keyCode) } else { blockedKeys.remove(keyCode) }
-        log("press type=\(keyboardType) report=\(source.map { $0.isBuiltIn ? "builtin" : "external" } ?? "none") learned=\(known.map { $0 ? "builtin" : "external" } ?? "unknown") -> \(block ? "block" : "pass")")
+        if isRepeat {
+            // Repeats carry the keyboard type of the key being repeated, so a learned type settles them. Only a fresh report
+            // that contradicts it (a real press flagged as a repeat) is judged again as a press.
+            if let known, source == nil || source?.isBuiltIn == known {
+                if known { blockedCount += 1 }
+                if let source { consumedSourceTime = source.time }
+                log("repeat type=\(keyboardType) learned=\(known ? "builtin" : "external") -> \(known ? "block" : "pass")")
+                return known
+            }
+            if source == nil {
+                // Type not learned: the newest press owns the repeat.
+                let block = !passedKeys.contains(keyCode) && blockedKeys.contains(keyCode)
+                if block { blockedCount += 1 }
+                log("repeat type=\(keyboardType) -> \(block ? "block" : "pass")")
+                return block
+            }
+        }
+        if let source {
+            consumedSourceTime = source.time
+            if source.isBuiltIn { builtInTypes.insert(keyboardType) } else { externalTypes.insert(keyboardType) }
+        }
+        let known2: Bool?
+        switch (builtInTypes.contains(keyboardType), externalTypes.contains(keyboardType)) {
+        case (true, false): known2 = true
+        case (false, true): known2 = false
+        default: known2 = nil
+        }
+        let block = known2 ?? source?.isBuiltIn ?? false
+        if block {
+            blockedCount += 1; blockedKeys.insert(keyCode); passedKeys.remove(keyCode)
+        } else {
+            passedKeys.insert(keyCode) // a block of the same key still held on the Mac stays in `blockedKeys`
+        }
+        log("\(isRepeat ? "flagged-repeat" : "press") type=\(keyboardType) report=\(source.map { $0.isBuiltIn ? "builtin" : "external" } ?? "none") learned=\(known2.map { $0 ? "builtin" : "external" } ?? "unknown") -> \(block ? "block" : "pass")")
         return block
     }
 
-    /// A key was let go; the next press of it is judged afresh.
-    mutating func noteKeyUp(keyCode: Int64) { blockedKeys.remove(keyCode) }
+    /// A key was let go; the next press of it is judged afresh. The release is matched to its keyboard by the HID release
+    /// report. Keyboard type is not used: key-up events don't reliably carry the number of the keyboard that sent them.
+    /// When it can't be told, the later (passed) press goes first, so a held, blocked key stays blocked.
+    mutating func noteKeyUp(keyCode: Int64, at time: TimeInterval = .infinity) {
+        let up = lastUpSource.flatMap { time - $0.time >= 0 && time - $0.time < Self.window ? $0 : nil }
+        let removed: String
+        if let up, up.isBuiltIn {
+            blockedKeys.remove(keyCode); removed = "blocked(builtin report)"
+        } else if let up, !up.isBuiltIn {
+            passedKeys.remove(keyCode); removed = "passed(external report)"
+        } else if passedKeys.remove(keyCode) != nil {
+            removed = "passed(no report)"
+        } else {
+            // Unknown origin and nothing passed: leave the block. A stale block is harmless (every new press is judged afresh),
+            // while clearing it could let the Mac's still-held key repeat through.
+            removed = "nothing"
+        }
+        log("keyup -> cleared \(removed)")
+    }
 
     /// Media keys (brightness, volume…) carry no keyboard type, so only the HID report can say where they came from.
     mutating func shouldBlockSystemKey(mediaKey: Int = -1, isDown: Bool = true, isRepeat: Bool = false, at time: TimeInterval) -> Bool {
         if !isDown {
-            blockedMediaKeys.remove(mediaKey)
+            if passedMediaKeys.remove(mediaKey) == nil { blockedMediaKeys.remove(mediaKey) }
             return false
         }
         if isRepeat {
-            let block = blockedMediaKeys.contains(mediaKey)
+            let block = !passedMediaKeys.contains(mediaKey) && blockedMediaKeys.contains(mediaKey)
             if block { blockedCount += 1 }
             return block
         }
         let block = freshSource(at: time)?.isBuiltIn ?? false
-        if block { blockedCount += 1; blockedMediaKeys.insert(mediaKey) } else { blockedMediaKeys.remove(mediaKey) }
+        if block {
+            blockedCount += 1; blockedMediaKeys.insert(mediaKey); passedMediaKeys.remove(mediaKey)
+        } else {
+            passedMediaKeys.insert(mediaKey)
+        }
         return block
     }
 
