@@ -26,32 +26,36 @@ struct CaptureArea: View {
             HStack(spacing: 14) {
                 IconTile(symbol: "computermouse.fill", tint: isHovering ? .accentColor : .gray, size: 46)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(LocalizedStringKey(isHovering ? activeTitle : title))
-                        .font(.headline)
-                    Text(LocalizedStringKey(isHovering
-                         ? "Click, double-click, hold, drag or scroll. Hold ⌘ ⌥ ⌃ ⇧ with it for combinations."
-                         : subtitle))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // Every wording sits in the same place and only one is visible, so the card keeps the height of the
+                    // longest one and nothing below it moves when the pointer enters or leaves.
+                    ZStack(alignment: .topLeading) {
+                        Text(LocalizedStringKey(title)).opacity(isHovering ? 0 : 1)
+                        Text(LocalizedStringKey(activeTitle)).opacity(isHovering ? 1 : 0)
+                    }
+                    .font(.headline)
+                    ZStack(alignment: .topLeading) {
+                        Text(LocalizedStringKey(subtitle)).opacity(isHovering || hint != nil ? 0 : 1)
+                        Text("Click, double-click, hold, drag or scroll. Hold ⌘ ⌥ ⌃ ⇧ with it for combinations.")
+                            .opacity(isHovering && hint == nil ? 1 : 0)
+                        Label(hint ?? " ", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .opacity(hint != nil ? 1 : 0)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: isHovering ? "cursorarrow.click.2" : "plus.circle.fill")
                     .font(.system(size: 26))
                     .foregroundStyle(isHovering ? Color.accentColor : Color.secondary.opacity(0.5))
             }
-            if let hint {
-                Label(hint, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(shape.strokeBorder(isHovering ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.7), lineWidth: isHovering ? 2 : 0.5))
-        .shadow(color: .black.opacity(0.04), radius: 5, y: 1)
+        .overlay(shape.strokeBorder(isHovering ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: isHovering ? 2 : 0.75))
+        .shadow(color: .black.opacity(0.05), radius: 12, y: 4)
         .overlay {
             CaptureSurface(
                 onCapture: { trigger in

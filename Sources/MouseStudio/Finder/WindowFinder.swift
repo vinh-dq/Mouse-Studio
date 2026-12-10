@@ -88,6 +88,7 @@ final class WindowFinder {
             switch kind {
             case .windows: windowsShortcutPressed()
             case .tabs: tabsShortcutPressed()
+            case .keyboardLock: KeyboardLock.shared.toggle()
             }
         }
         model.onCommit = { [unowned self] index in commit(index: index) }

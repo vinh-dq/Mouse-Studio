@@ -38,6 +38,7 @@ Mọi dữ liệu chỉ nằm trên máy Mac của bạn. Thứ duy nhất có t
 | **Bỏ qua một số ứng dụng** | Tắt Mouse Studio trong game, máy tính từ xa và máy ảo. |
 | **Tìm cửa sổ** | Giữ Option bên phải, gõ một phần tiêu đề cửa sổ, thả phím để chuyển tới đó. Danh sách kính có ảnh xem trước. |
 | **Tìm tab** | Nhấn ⇥ trong danh sách (hoặc dùng phím tắt tìm tab) để tìm trong các tab của Safari, Chrome và trình duyệt Chromium khác, rồi nhảy đúng tới tab đó. |
+| **Khóa bàn phím** | Tắt bàn phím của chính chiếc Mac để đặt bàn phím rời lên trên, hoặc để lau chùi. Bàn phím rời, chuột và trackpad vẫn dùng bình thường. |
 | **Cài đặt riêng cho từng chuột** | Tắt Mouse Studio cho một chuột, hoặc cho nó tốc độ và Kéo để cuộn riêng. |
 | **Thanh menu** | Tạm dừng, đảo chiều cuộn hoặc bỏ qua ứng dụng đang mở chỉ với một cú nhấp. |
 | **Tiếng Anh và tiếng Việt** | Chọn ngôn ngữ trong tab Chung. |
@@ -203,6 +204,15 @@ Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền từ trên x
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 
+### Bàn phím
+Tắt **bàn phím của chiếc Mac này** (không phải bàn phím rời), để bạn đặt bàn phím rời lên trên, hoặc lau chùi mà không sợ gõ nhầm.
+- Bật bằng **công tắc**, từ **thanh menu** (**Khóa bàn phím Mac**), hoặc bằng **phím tắt** (mặc định ⌃⌥⌘L).
+- Bàn phím rời (dây, Bluetooth, không dây), chuột và trackpad vẫn dùng bình thường. Nút nguồn và Touch ID không bị ảnh hưởng.
+- **Cách mở khóa:** biểu tượng trên thanh menu (hiện hình ổ khóa khi đang khóa), phím tắt gõ từ bàn phím rời, hoặc khóa máy rồi mở lại (bàn phím Mac hoạt động lại ngay nên vẫn gõ được mật khẩu).
+- Nếu bàn phím rời bị ngắt kết nối, bàn phím Mac **vẫn giữ khóa** và có một thông báo ngắn chỉ cách mở khóa.
+- Trạng thái khóa không được lưu: Mouse Studio luôn khởi động ở trạng thái mở khóa. Thoát Mouse Studio cũng là mở khóa.
+- Ngoài quyền Trợ năng, cần thêm quyền **Giám sát đầu vào** (hỏi ở lần khóa đầu tiên) để phân biệt hai bàn phím. Mouse Studio không bao giờ ghi lại những gì bạn gõ.
+
 ### Ứng dụng
 <img src="docs/images/vi/apps.png" width="440" align="right" alt="Tab Ứng dụng">
 
@@ -265,6 +275,7 @@ Bản cài mới bắt đầu với thiết lập sau (bạn đổi được t�
 - Phím bổ trợ phải khớp chính xác; không có cử chỉ nào khớp thì chuột không bị can thiệp.
 - Nếu macOS tắt bộ theo dõi sự kiện, hoặc sau khi máy thức dậy, trạng thái được đặt lại và dựng lại.
 - Cử chỉ chạy script không bao giờ được bật khi nhập cấu hình, và bật lên thì được hỏi xác nhận. Script chạy quá 30 giây sẽ bị dừng.
+- Khóa bàn phím chỉ bỏ qua các phím của bàn phím Mac; không lưu hay gửi đi bất cứ thứ gì bạn gõ. Lúc nhả phím luôn được cho qua, nên không phím hay phím bổ trợ nào bị kẹt.
 - Thả Kéo để cuộn sau một cú hất thì nội dung tiếp tục trượt; chạm vào chuột lần nữa sẽ dừng lại.
 
 Chi tiết hơn: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) và [docs/TECH_REVIEW.md](docs/TECH_REVIEW.md) (bằng tiếng Anh).

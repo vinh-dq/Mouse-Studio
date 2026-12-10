@@ -38,6 +38,7 @@ keeps everything on your Mac. The only thing it can send out is a website's name
 | **Leave some apps alone** | Turn Mouse Studio off in games, remote desktops and virtual machines. |
 | **Find Windows** | Hold Right Option, type part of a window's title, let go to jump there. Glass list with previews. |
 | **Find Tabs** | Press ⇥ in the list (or use the tabs shortcut) to search the tabs of Safari, Chrome and other Chromium browsers, and jump to the exact tab. |
+| **Keyboard lock** | Switch off the Mac's own keyboard so an external keyboard can rest on top of it, or to wipe it clean. The external keyboard, mouse and trackpad keep working. |
 | **Per-mouse settings** | Switch Mouse Studio off for one mouse, or give it its own speed and Drag Scroll settings. |
 | **Menu bar** | Pause, reverse the scroll direction or skip the app in front with one click. |
 | **English and Vietnamese** | Pick the language in General. |
@@ -202,6 +203,15 @@ Press ↩ and Mouse Studio selects that very tab, raises its window and goes to 
 macOS asks once for each browser whether Mouse Studio may control it (**Automation**). Mouse Studio only reads titles and addresses while the list is open and does not save them. Website logos are the one exception: the site's name (such as `docs.google.com`, never the full address, never from a private window) is sent once to Google's favicon service, and the logo is kept in `~/Library/Caches` so that site is not asked about again. Turn this off with **Show website logos** in **Windows → Find Tabs**; tabs then show a letter.
 If you said no, the list tells you and the **Open Settings** link takes you to Privacy & Security → Automation. Firefox can't be searched: it doesn't offer a way to read its tabs.
 
+### Keyboard
+Switches off the **keyboard of this Mac** (not an external one), so you can rest an external keyboard on top of it, or wipe it clean without typing anything by accident.
+- Turn it on with the **switch**, from the **menu bar** (**Lock Built-in Keyboard**), or with the **shortcut** (default ⌃⌥⌘L).
+- An external keyboard (cable, Bluetooth, wireless), the mouse and the trackpad keep working. The power button and Touch ID are not affected.
+- **To unlock:** the menu bar icon (it shows a padlock while locked), the shortcut on an external keyboard, or lock and unlock the Mac (the keyboard works again straight away, so a password can be typed).
+- If the external keyboard disconnects, the Mac's keyboard **stays locked** and a short notice tells you how to unlock.
+- The lock is never saved: Mouse Studio always starts unlocked. Quitting Mouse Studio unlocks.
+- Needs **Input Monitoring** (asked for the first time you lock) besides Accessibility, to tell the two keyboards apart. Mouse Studio never records what you type.
+
 ### Apps
 <img src="docs/images/apps.png" width="440" align="right" alt="Apps tab">
 
@@ -264,6 +274,7 @@ A fresh install starts with this setup (you can change everything):
 - Modifier keys must match exactly; with no matching gesture the mouse is not touched.
 - If macOS switches the event tap off, or after the Mac wakes up, state is reset and rebuilt.
 - Script gestures are never switched on by an import, and switching one on asks for confirmation. A script is stopped after 30 seconds.
+- The keyboard lock only drops key presses of the Mac's own keyboard; nothing typed is stored or sent. A key release always passes, so no key or modifier can stay stuck.
 - Letting go of Drag Scroll after a flick keeps the content gliding; touching the mouse again stops it.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TECH_REVIEW.md](docs/TECH_REVIEW.md).

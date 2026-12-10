@@ -11,6 +11,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     var wheel = WheelSettings.recommended
     var swipe = SwipeSettings.recommended
     var windowFinder = WindowFinderSettings()
+    var keyboardLock = KeyboardLockSettings()
     /// Turn off to stop using undocumented macOS features (smooth pinch zoom, interactive Spaces swipe); zoom then
     /// uses ⌘+ / ⌘− and Spaces use their keyboard shortcuts.
     var usePrivateFeatures = true
@@ -43,6 +44,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         wheel = try container.decodeIfPresent(WheelSettings.self, forKey: .wheel) ?? WheelSettings()
         swipe = try container.decodeIfPresent(SwipeSettings.self, forKey: .swipe) ?? SwipeSettings()
         windowFinder = (try? container.decodeIfPresent(WindowFinderSettings.self, forKey: .windowFinder)) ?? WindowFinderSettings()
+        keyboardLock = (try? container.decodeIfPresent(KeyboardLockSettings.self, forKey: .keyboardLock)) ?? KeyboardLockSettings()
         usePrivateFeatures = try container.decodeIfPresent(Bool.self, forKey: .usePrivateFeatures) ?? true
         excludedApps = (try container.decodeIfPresent([Lossy<ExcludedApp>].self, forKey: .excludedApps) ?? []).compactMap(\.value)
         devices = (try container.decodeIfPresent([Lossy<DeviceProfile>].self, forKey: .devices) ?? []).compactMap(\.value)

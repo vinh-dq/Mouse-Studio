@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
         engine.update(store.config)
         WindowFinder.shared.start()
         WindowFinder.shared.apply(store.config.windowFinder)
+        applyKeyboardLock(store.config.keyboardLock)
 
         engine.onFailure = { [weak self] message in
             Task { @MainActor in self?.issue = message }
@@ -124,6 +125,8 @@ final class AppModel: ObservableObject {
         Recent events (seconds since launch):
         \(engine.trace.dump())
 
+        Keyboard lock: \(KeyboardLock.shared.diagnostics)
+
         Window finder:
         \(FinderLog.shared.dump())
         """
@@ -181,15 +184,22 @@ final class AppModel: ObservableObject {
     }
 
     func shutdown() {
+        KeyboardLock.shared.unlock()
         engine.stop()
         store.flush()
     }
 
     // MARK: - Private
 
+    private func applyKeyboardLock(_ settings: KeyboardLockSettings) {
+        FinderHotKey.shared.register(settings.shortcut, for: .keyboardLock)
+        KeyboardLock.shared.shortcutText = settings.shortcut.display
+    }
+
     private func configChanged(_ config: AppConfig) {
         engine.update(config)
         WindowFinder.shared.apply(config.windowFinder)
+        applyKeyboardLock(config.keyboardLock)
         if config.isEnabled != lastEnabled {
             lastEnabled = config.isEnabled
             reconcile(enabled: config.isEnabled)

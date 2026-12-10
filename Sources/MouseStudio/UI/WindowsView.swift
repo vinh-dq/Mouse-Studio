@@ -196,7 +196,7 @@ struct WindowsView: View {
     }
 }
 
-private struct ShortcutWarning: View {
+struct ShortcutWarning: View {
     let text: LocalizedStringKey
 
     var body: some View {

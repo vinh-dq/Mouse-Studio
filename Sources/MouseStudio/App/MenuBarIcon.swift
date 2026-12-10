@@ -10,6 +10,12 @@ enum MenuBarIcon {
     static let active = make(.active)
     static let paused = make(.paused)
     static let attention = make(.attention)
+    /// Shown while the built-in keyboard is locked.
+    static let locked: NSImage = {
+        let image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil) ?? NSImage()
+        image.isTemplate = true
+        return image
+    }()
 
     private static func make(_ style: Style) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in

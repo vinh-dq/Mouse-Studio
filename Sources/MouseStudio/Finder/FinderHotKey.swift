@@ -1,12 +1,13 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// Global shortcuts that open the finder: one for windows, one for browser tabs. Carbon hot keys need no extra permission.
+/// Global shortcuts: two that open the finder (windows, browser tabs) and one that switches the keyboard lock. Carbon hot keys need no extra permission.
 @MainActor
 final class FinderHotKey {
     enum Kind: UInt32, CaseIterable {
         case windows = 1
         case tabs = 2
+        case keyboardLock = 3
     }
 
     static let shared = FinderHotKey()
