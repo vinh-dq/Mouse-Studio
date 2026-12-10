@@ -227,6 +227,44 @@ struct KeyboardLockRepeatTests {
         #expect(macResults.allSatisfy { $0 })
     }
 
+    @Test func oneWrongReportCannotFlipAKeyboardTypeLearnedManyTimes() {
+        var d = KeyboardLockDecider()
+        for i in 0..<6 {
+            let t = Double(i) * 2
+            d.noteHID(isBuiltIn: true, at: t)
+            _ = d.shouldBlockKey(keyboardType: 91, keyCode: 33, at: t + 0.01)
+            d.noteHID(isBuiltIn: true, isDown: false, at: t + 0.1)
+            d.noteKeyUp(keyCode: 33, at: t + 0.11)
+        }
+        // A stray external report lands just before a Mac press.
+        d.noteHID(isBuiltIn: false, at: 20.0)
+        let wrongly = d.shouldBlockKey(keyboardType: 91, keyCode: 33, at: 20.01)
+        // Later Mac presses with no report at all must still be blocked.
+        let noReport = d.shouldBlockKey(keyboardType: 91, keyCode: 30, at: 25.0)
+        let repeated = d.shouldBlockKey(keyboardType: 91, keyCode: 30, isRepeat: true, at: 25.5)
+        #expect(wrongly)
+        #expect(noReport)
+        #expect(repeated)
+    }
+
+    /// Recorded: a Mac repeat and three external presses land in the same millisecond, the repeat first. The external
+    /// keyboard's fresh report must not be used to overrule the repeat's own (Mac) keyboard type.
+    @Test func macRepeatInTheSameMomentAsExternalPressesStaysBlocked() {
+        var d = KeyboardLockDecider()
+        for i in 0..<5 { // learn both types
+            let t = Double(i) * 2
+            d.noteHID(isBuiltIn: true, at: t); _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: t + 0.01)
+            d.noteHID(isBuiltIn: false, at: t + 1); _ = d.shouldBlockKey(keyboardType: 46, keyCode: 33, at: t + 1.01)
+        }
+        d.noteHID(isBuiltIn: false, at: 20.997)
+        let macRepeat = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 20.998)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 33, at: 20.998)
+        let macRepeatLater = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 21.08)
+        #expect(macRepeat)
+        #expect(!external)
+        #expect(macRepeatLater)
+    }
+
     @Test func externalReleaseWithNoReportDoesNotFreeTheMacKey() {
         var d = KeyboardLockDecider()
         d.noteHID(isBuiltIn: true, at: 1.0)

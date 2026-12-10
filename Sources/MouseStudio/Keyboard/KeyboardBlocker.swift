@@ -166,6 +166,11 @@ private func keyboardValueCallback(_ context: UnsafeMutableRawPointer?, _ result
     guard page == UInt32(kHIDPage_KeyboardOrKeypad) || page == UInt32(kHIDPage_Consumer) else { return }
     let device = IOHIDElementGetDevice(element)
     let builtIn = (IOHIDDeviceGetProperty(device, "Built-In" as CFString) as? NSNumber)?.boolValue ?? false
+    let usage = IOHIDElementGetUsage(element)
+    // Keyboards also send a summary element (usage 0xFFFFFFFF) whose value is non-zero even when a key is let go. Only the
+    // per-key elements say whether a key went down; counting the summary made a release look like a new press.
+    let isKeyElement = page == UInt32(kHIDPage_Consumer) || (usage >= 4 && usage <= 231)
+    guard isKeyElement else { return }
     guard IOHIDValueGetIntegerValue(value) != 0 else {
         blocker.decider.noteHID(isBuiltIn: builtIn, isDown: false, at: blocker.now())
         return

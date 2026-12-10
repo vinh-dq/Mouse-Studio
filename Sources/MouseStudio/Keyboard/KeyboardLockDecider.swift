@@ -16,8 +16,20 @@ struct KeyboardLockDecider {
         var time: TimeInterval
     }
 
-    private(set) var builtInTypes = Set<Int64>()
-    private(set) var externalTypes = Set<Int64>()
+    /// How many times each keyboard type was matched to a keyboard by a HID report. Counted, not just remembered, so that a
+    /// single wrong report can't flip a type that has been right dozens of times.
+    private var builtInSeen = [Int64: Int]()
+    private var externalSeen = [Int64: Int]()
+    var builtInTypes: Set<Int64> { Set(builtInSeen.keys) }
+    var externalTypes: Set<Int64> { Set(externalSeen.keys) }
+
+    /// Which keyboard a type belongs to: only when one side clearly dominates; nil when never seen or truly shared.
+    private func side(of type: Int64) -> Bool? {
+        let b = builtInSeen[type, default: 0], e = externalSeen[type, default: 0]
+        if b > 0 && b >= 4 * e { return true }
+        if e > 0 && e >= 4 * b { return false }
+        return nil
+    }
     private(set) var lastSource: Source?
     /// The most recent HID key *release*, to tell which keyboard a key-up event belongs to.
     /// Time of the HID report that a press was already matched to; a flagged repeat can't claim it a second time.
@@ -61,18 +73,12 @@ struct KeyboardLockDecider {
         // the other keyboard's key is let go) must not reuse it, or the Mac's keyboard type gets learned as the external one.
         var source = freshSource(at: time)
         if let s = source, s.time == consumedSourceTime { source = nil }
-        let known: Bool?
-        switch (builtInTypes.contains(keyboardType), externalTypes.contains(keyboardType)) {
-        case (true, false): known = true
-        case (false, true): known = false
-        default: known = nil // never seen, or both keyboards use the same number
-        }
+        let known = side(of: keyboardType)
         if isRepeat {
-            // Repeats carry the keyboard type of the key being repeated, so a learned type settles them. Only a fresh report
-            // that contradicts it (a real press flagged as a repeat) is judged again as a press.
-            if let known, source == nil || source?.isBuiltIn == known {
+            // Repeats carry the keyboard type of the key being repeated, so a learned type settles them. A report that
+            // happens to be fresh is never used to overrule it: with two keyboards typing at once it can belong to another key.
+            if let known {
                 if known { blockedCount += 1 }
-                if let source { consumedSourceTime = source.time }
                 log("repeat type=\(keyboardType) learned=\(known ? "builtin" : "external") -> \(known ? "block" : "pass")")
                 return known
             }
@@ -86,14 +92,9 @@ struct KeyboardLockDecider {
         }
         if let source {
             consumedSourceTime = source.time
-            if source.isBuiltIn { builtInTypes.insert(keyboardType) } else { externalTypes.insert(keyboardType) }
+            if source.isBuiltIn { builtInSeen[keyboardType, default: 0] += 1 } else { externalSeen[keyboardType, default: 0] += 1 }
         }
-        let known2: Bool?
-        switch (builtInTypes.contains(keyboardType), externalTypes.contains(keyboardType)) {
-        case (true, false): known2 = true
-        case (false, true): known2 = false
-        default: known2 = nil
-        }
+        let known2 = side(of: keyboardType)
         let block = known2 ?? source?.isBuiltIn ?? false
         if block {
             blockedCount += 1; blockedKeys.insert(keyCode); passedKeys.remove(keyCode)
