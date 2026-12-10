@@ -135,7 +135,7 @@ private func keyboardBlockerCallback(_ proxy: CGEventTapProxy, _ type: CGEventTy
     let time = blocker.now()
     let block: Bool
     if type == .keyUp {
-        blocker.decider.noteKeyUp(keyCode: event.getIntegerValueField(.keyboardEventKeycode))
+        blocker.decider.noteKeyUp(keyCode: event.getIntegerValueField(.keyboardEventKeycode), at: time)
         return Unmanaged.passUnretained(event)
     } else if type.rawValue == 14 {
         // Only the media keys (brightness, volume, play…) are system events to judge; others, such as power, pass.
@@ -163,9 +163,13 @@ private func keyboardValueCallback(_ context: UnsafeMutableRawPointer?, _ result
     let blocker = Unmanaged<KeyboardBlocker>.fromOpaque(context).takeUnretainedValue()
     let element = IOHIDValueGetElement(value)
     let page = IOHIDElementGetUsagePage(element)
-    guard page == UInt32(kHIDPage_KeyboardOrKeypad) || page == UInt32(kHIDPage_Consumer), IOHIDValueGetIntegerValue(value) != 0 else { return }
+    guard page == UInt32(kHIDPage_KeyboardOrKeypad) || page == UInt32(kHIDPage_Consumer) else { return }
     let device = IOHIDElementGetDevice(element)
     let builtIn = (IOHIDDeviceGetProperty(device, "Built-In" as CFString) as? NSNumber)?.boolValue ?? false
+    guard IOHIDValueGetIntegerValue(value) != 0 else {
+        blocker.decider.noteHID(isBuiltIn: builtIn, isDown: false, at: blocker.now())
+        return
+    }
     blocker.decider.noteHID(isBuiltIn: builtIn, at: blocker.now())
     if !builtIn, page == UInt32(kHIDPage_KeyboardOrKeypad) {
         blocker.typedExternal.insert(Unmanaged.passUnretained(device).toOpaque())

@@ -139,12 +139,113 @@ struct KeyboardLockRepeatTests {
         var d = KeyboardLockDecider()
         d.noteHID(isBuiltIn: true, at: 1.0)
         _ = d.shouldBlockKey(keyboardType: 91, keyCode: 0, at: 1.01)
-        d.noteKeyUp(keyCode: 0)
+        d.noteHID(isBuiltIn: true, isDown: false, at: 4.0)
+        d.noteKeyUp(keyCode: 0, at: 4.01)
         d.noteHID(isBuiltIn: false, at: 5.0)
         let external = d.shouldBlockKey(keyboardType: 46, keyCode: 0, at: 5.01)
         let repeated = d.shouldBlockKey(keyboardType: 46, keyCode: 0, isRepeat: true, at: 5.5)
         #expect(!external)
         #expect(!repeated)
+    }
+
+    @Test func sameKeyTappedOnTheOtherKeyboardDoesNotUnblockTheHeldOne() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 1.01) // Mac Q held, blocked
+        d.noteHID(isBuiltIn: false, at: 2.0)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 12, at: 2.01) // external Q pressed
+        d.noteHID(isBuiltIn: false, isDown: false, at: 2.1)
+        d.noteKeyUp(keyCode: 12, at: 2.11) // external Q released, Mac Q still held
+        let repeated = d.shouldBlockKey(keyboardType: 0, keyCode: 12, isRepeat: true, at: 2.5)
+        #expect(!external)
+        #expect(repeated)
+    }
+
+    /// The reported bug: the system flags the external press as a repeat (the key code is already down), and the release
+    /// carries no usable keyboard number.
+    @Test func externalPressFlaggedAsRepeatIsJudgedByItsReportAndMacRepeatsStayBlocked() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 1.01)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 1.6)
+        d.noteHID(isBuiltIn: false, at: 2.0)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 12, isRepeat: true, at: 2.01)
+        d.noteHID(isBuiltIn: false, isDown: false, at: 2.1)
+        d.noteKeyUp(keyCode: 12, at: 2.11)
+        let macRepeat = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 2.5)
+        let macRepeat2 = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 2.53)
+        #expect(!external)
+        #expect(macRepeat)
+        #expect(macRepeat2)
+    }
+
+    @Test func macRepeatsRightAfterAnExternalPressStayBlocked() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 1.01)
+        d.noteHID(isBuiltIn: false, at: 2.0)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 12, isRepeat: true, at: 2.01) // flagged repeat, own report
+        let macRepeat = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 2.04) // inside the same 0.15 s
+        #expect(!external)
+        #expect(macRepeat) // the Mac's repeats carry the Mac's keyboard type, so they stay blocked even while the external key is down
+        d.noteHID(isBuiltIn: false, isDown: false, at: 2.1)
+        d.noteKeyUp(keyCode: 12, at: 2.11)
+        let later = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 2.5)
+        #expect(later)
+    }
+
+    /// Sequence recorded on a real MacBook (built-in type 91) with an external keyboard (type 46): Mac Q held, external Q
+    /// tapped (arrives flagged as a repeat), then macOS re-presses the Mac's Q right after the external release.
+    @Test func recordedRealSequenceNeverLetsTheMacKeyThrough() {
+        var d = KeyboardLockDecider()
+        // Earlier the external keyboard typed a key, so its type is known.
+        d.noteHID(isBuiltIn: false, at: 10.0)
+        _ = d.shouldBlockKey(keyboardType: 46, keyCode: 49, at: 10.001)
+        d.noteHID(isBuiltIn: false, isDown: false, at: 10.1)
+        d.noteKeyUp(keyCode: 49, at: 10.101)
+        // Mac Q held.
+        d.noteHID(isBuiltIn: true, at: 12.0)
+        var macResults = [d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 12.006)]
+        for t in [12.5, 12.58, 12.66] { macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: t)) }
+        // External Q tapped: its report, then the press flagged as a repeat, then Mac repeats 6 ms later.
+        d.noteHID(isBuiltIn: false, at: 12.82)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 12, isRepeat: true, at: 12.823)
+        for t in [12.829, 12.91, 12.99] { macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: t)) }
+        d.noteHID(isBuiltIn: false, isDown: false, at: 13.03)
+        d.noteKeyUp(keyCode: 12, at: 13.034)
+        // macOS re-presses the Mac's key 45 ms after the release, with no report of its own.
+        macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 13.08))
+        for t in [13.16, 13.25, 13.33] { macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: t)) }
+        // The external key held for a while: its resent reports must not teach 91 as external either.
+        d.noteHID(isBuiltIn: false, at: 14.08)
+        _ = d.shouldBlockKey(keyboardType: 46, keyCode: 12, isRepeat: true, at: 14.082)
+        macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 14.09))
+        d.noteHID(isBuiltIn: false, isDown: false, at: 14.2)
+        d.noteKeyUp(keyCode: 12, at: 14.203)
+        macResults.append(d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 14.25))
+        #expect(!external)
+        #expect(macResults.allSatisfy { $0 })
+    }
+
+    @Test func externalReleaseWithNoReportDoesNotFreeTheMacKey() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 12, at: 1.01)
+        d.noteKeyUp(keyCode: 12, at: 2.0) // origin unknown, nothing passed
+        let macRepeat = d.shouldBlockKey(keyboardType: 91, keyCode: 12, isRepeat: true, at: 2.5)
+        #expect(macRepeat)
+    }
+
+    @Test func sameMediaKeyOnTheOtherKeyboardDoesNotUnblockTheHeldOne() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: false, at: 1.02)
+        d.noteHID(isBuiltIn: false, at: 2.0)
+        let external = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: false, at: 2.02)
+        _ = d.shouldBlockSystemKey(mediaKey: 3, isDown: false, isRepeat: false, at: 2.2)
+        let repeated = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: true, at: 2.5)
+        #expect(!external)
+        #expect(repeated)
     }
 
     @Test func heldMediaKeysFollowTheFirstPress() {
