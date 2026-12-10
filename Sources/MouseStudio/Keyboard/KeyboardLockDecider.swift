@@ -20,6 +20,17 @@ struct KeyboardLockDecider {
     private(set) var externalTypes = Set<Int64>()
     private(set) var lastSource: Source?
     private(set) var blockedCount = 0
+    /// Keys whose press was swallowed and that are still held. Holding a key makes macOS repeat it, and a repeat carries
+    /// no report of which keyboard it came from, so it follows the decision made for the press.
+    private var blockedKeys = Set<Int64>()
+    private var blockedMediaKeys = Set<Int>()
+    /// The last decisions, for the diagnostics report. Never holds which key it was, only what kind of event and the verdict.
+    private(set) var recent: [String] = []
+
+    private mutating func log(_ line: String) {
+        recent.append(line)
+        if recent.count > 24 { recent.removeFirst(recent.count - 24) }
+    }
 
     mutating func noteHID(isBuiltIn: Bool, at time: TimeInterval) {
         lastSource = Source(isBuiltIn: isBuiltIn, time: time)
@@ -32,7 +43,13 @@ struct KeyboardLockDecider {
     }
 
     /// True when a key press must be swallowed. When it can't be told, the key passes: being locked out is worse than a stray key.
-    mutating func shouldBlockKey(keyboardType: Int64, at time: TimeInterval) -> Bool {
+    mutating func shouldBlockKey(keyboardType: Int64, keyCode: Int64 = -1, isRepeat: Bool = false, at time: TimeInterval) -> Bool {
+        if isRepeat {
+            let block = blockedKeys.contains(keyCode)
+            if block { blockedCount += 1 }
+            log("repeat type=\(keyboardType) -> \(block ? "block" : "pass")")
+            return block
+        }
         let source = freshSource(at: time)
         if let source {
             if source.isBuiltIn { builtInTypes.insert(keyboardType) } else { externalTypes.insert(keyboardType) }
@@ -44,14 +61,27 @@ struct KeyboardLockDecider {
         default: known = nil // never seen, or both keyboards use the same number
         }
         let block = known ?? source?.isBuiltIn ?? false
-        if block { blockedCount += 1 }
+        if block { blockedCount += 1; blockedKeys.insert(keyCode) } else { blockedKeys.remove(keyCode) }
+        log("press type=\(keyboardType) report=\(source.map { $0.isBuiltIn ? "builtin" : "external" } ?? "none") learned=\(known.map { $0 ? "builtin" : "external" } ?? "unknown") -> \(block ? "block" : "pass")")
         return block
     }
 
+    /// A key was let go; the next press of it is judged afresh.
+    mutating func noteKeyUp(keyCode: Int64) { blockedKeys.remove(keyCode) }
+
     /// Media keys (brightness, volume…) carry no keyboard type, so only the HID report can say where they came from.
-    mutating func shouldBlockSystemKey(at time: TimeInterval) -> Bool {
+    mutating func shouldBlockSystemKey(mediaKey: Int = -1, isDown: Bool = true, isRepeat: Bool = false, at time: TimeInterval) -> Bool {
+        if !isDown {
+            blockedMediaKeys.remove(mediaKey)
+            return false
+        }
+        if isRepeat {
+            let block = blockedMediaKeys.contains(mediaKey)
+            if block { blockedCount += 1 }
+            return block
+        }
         let block = freshSource(at: time)?.isBuiltIn ?? false
-        if block { blockedCount += 1 }
+        if block { blockedCount += 1; blockedMediaKeys.insert(mediaKey) } else { blockedMediaKeys.remove(mediaKey) }
         return block
     }
 
@@ -69,6 +99,6 @@ struct KeyboardLockDecider {
         | CGEventFlags.maskAlphaShift.rawValue
 
     var summary: String {
-        "built-in types \(builtInTypes.sorted()), external types \(externalTypes.sorted()), blocked \(blockedCount)"
+        "built-in types \(builtInTypes.sorted()), external types \(externalTypes.sorted()), blocked \(blockedCount)\n  recent: " + recent.joined(separator: "\n          ")
     }
 }

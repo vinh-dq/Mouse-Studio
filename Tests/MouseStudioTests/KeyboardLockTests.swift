@@ -111,3 +111,52 @@ struct KeyboardLockSettingsTests {
         #expect(try JSONDecoder().decode(AppConfig.self, from: data).keyboardLock.shortcut.keyLabel == "K")
     }
 }
+
+@Suite("Keyboard lock: held keys")
+struct KeyboardLockRepeatTests {
+    @Test func repeatsOfABlockedKeyAreBlockedEvenWithNoReport() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        let first = d.shouldBlockKey(keyboardType: 91, keyCode: 0, at: 1.01)
+        // Seconds later the system repeats the held key: no fresh report, and the number may even be different.
+        let again = d.shouldBlockKey(keyboardType: 0, keyCode: 0, isRepeat: true, at: 3.0)
+        let andAgain = d.shouldBlockKey(keyboardType: 0, keyCode: 0, isRepeat: true, at: 3.03)
+        #expect(first)
+        #expect(again)
+        #expect(andAgain)
+    }
+
+    @Test func repeatsOfAKeyThatPassedPass() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: false, at: 1.0)
+        let first = d.shouldBlockKey(keyboardType: 46, keyCode: 0, at: 1.01)
+        let again = d.shouldBlockKey(keyboardType: 46, keyCode: 0, isRepeat: true, at: 2.0)
+        #expect(!first)
+        #expect(!again)
+    }
+
+    @Test func letGoThenPressedOnTheOtherKeyboardIsJudgedAgain() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        _ = d.shouldBlockKey(keyboardType: 91, keyCode: 0, at: 1.01)
+        d.noteKeyUp(keyCode: 0)
+        d.noteHID(isBuiltIn: false, at: 5.0)
+        let external = d.shouldBlockKey(keyboardType: 46, keyCode: 0, at: 5.01)
+        let repeated = d.shouldBlockKey(keyboardType: 46, keyCode: 0, isRepeat: true, at: 5.5)
+        #expect(!external)
+        #expect(!repeated)
+    }
+
+    @Test func heldMediaKeysFollowTheFirstPress() {
+        var d = KeyboardLockDecider()
+        d.noteHID(isBuiltIn: true, at: 1.0)
+        let press = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: false, at: 1.02)
+        let held = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: true, at: 2.0)
+        let release = d.shouldBlockSystemKey(mediaKey: 3, isDown: false, isRepeat: false, at: 2.5)
+        let afterRelease = d.shouldBlockSystemKey(mediaKey: 3, isDown: true, isRepeat: true, at: 2.6)
+        #expect(press)
+        #expect(held)
+        #expect(!release)
+        #expect(!afterRelease)
+    }
+}
