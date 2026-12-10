@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import IOKit.hid
@@ -28,7 +29,7 @@ final class KeyboardBlocker {
 
     private static let mask: CGEventMask = {
         var m: CGEventMask = 0
-        for type in [CGEventType.keyDown, .flagsChanged] { m |= 1 << CGEventMask(type.rawValue) }
+        for type in [CGEventType.keyDown, .keyUp, .flagsChanged] { m |= 1 << CGEventMask(type.rawValue) }
         m |= 1 << 14 // system-defined: media keys, brightness, volume
         return m
     }()
@@ -133,15 +134,26 @@ private func keyboardBlockerCallback(_ proxy: CGEventTapProxy, _ type: CGEventTy
 
     let time = blocker.now()
     let block: Bool
-    if type.rawValue == 14 {
-        block = blocker.decider.shouldBlockSystemKey(at: time)
+    if type == .keyUp {
+        blocker.decider.noteKeyUp(keyCode: event.getIntegerValueField(.keyboardEventKeycode))
+        return Unmanaged.passUnretained(event)
+    } else if type.rawValue == 14 {
+        // Only the media keys (brightness, volume, play…) are system events to judge; others, such as power, pass.
+        guard let system = NSEvent(cgEvent: event), system.subtype.rawValue == 8 else { return Unmanaged.passUnretained(event) }
+        let key = (system.data1 & 0xFFFF0000) >> 16
+        let flags = system.data1 & 0x0000FFFF
+        block = blocker.decider.shouldBlockSystemKey(mediaKey: key, isDown: ((flags & 0xFF00) >> 8) == 0xA, isRepeat: flags & 0x1 != 0, at: time)
     } else if type == .flagsChanged {
         let current = CGEventSource.flagsState(.combinedSessionState).rawValue
         block = blocker.decider.shouldBlockModifierChange(
             keyboardType: event.getIntegerValueField(.keyboardEventKeyboardType),
             newFlags: event.flags.rawValue, currentFlags: current, at: time)
     } else {
-        block = blocker.decider.shouldBlockKey(keyboardType: event.getIntegerValueField(.keyboardEventKeyboardType), at: time)
+        block = blocker.decider.shouldBlockKey(
+            keyboardType: event.getIntegerValueField(.keyboardEventKeyboardType),
+            keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+            isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+            at: time)
     }
     return block ? nil : Unmanaged.passUnretained(event)
 }
