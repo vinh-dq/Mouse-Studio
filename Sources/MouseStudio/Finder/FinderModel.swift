@@ -2,15 +2,18 @@ import AppKit
 
 /// Sizes of the finder's panel. The panel is a glass card with room around it for its shadow.
 enum FinderMetrics {
-    static let inset: CGFloat = 48
+    /// The popup's shadow (blur radius and downward offset). The panel has room for all of it, well past where it
+    /// fades to nothing, so its edge never cuts the shadow.
+    static let shadowRadius: CGFloat = 30
+    static let shadowOffset: CGFloat = 16
+    static let inset: CGFloat = ceil(shadowRadius * 2.5 + shadowOffset)
     static let panelWidth: CGFloat = 1360
-    static let searchHeight: CGFloat = 62
-    static let railHeight: CGFloat = 46
-    static let infoHeight: CGFloat = 58
-    static let hintHeight: CGFloat = 42
+    /// The search pill with its room around it, and the footer pill (the chosen window and the keys) with its.
+    static let searchHeight: CGFloat = 82
+    static let footerHeight: CGFloat = 76
     static let noticeHeight: CGFloat = 36
     static let emptyHeight: CGFloat = 170
-    static let cornerRadius: CGFloat = 30
+    static let cornerRadius: CGFloat = 36
     /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
     static let minBody: CGFloat = 250
     /// How tall the scrolling body is, on a screen with room; the list is this tall however few windows or tabs it holds.
@@ -22,8 +25,8 @@ enum FinderMetrics {
     /// Two lines of a name and a line for the app.
     static let cardTitleHeight: CGFloat = 52
     /// With desktops side by side the cards are narrow: smaller type and three lines, so more of a long title shows.
-    static let compactTitleHeight: CGFloat = 66
-    static let sectionHeader: CGFloat = 42
+    static let compactTitleHeight: CGFloat = 36
+    static let sectionHeader: CGFloat = 48
     static let displayLabel: CGFloat = 28
     static let sectionGap: CGFloat = 8
 
@@ -38,7 +41,7 @@ enum FinderMetrics {
     static let visibleDesktops = 3
     static let desktopGap: CGFloat = 20
     /// Room inside a desktop's column, around its cards.
-    static let desktopPadding: CGFloat = 8
+    static let desktopPadding: CGFloat = 18
 
     static func width(available: CGFloat) -> CGFloat { min(panelWidth, available) }
 
@@ -76,7 +79,7 @@ final class FinderModel: ObservableObject {
     @Published private(set) var query = ""
     @Published private(set) var selection = 0
     @Published private(set) var thumbnails: [String: NSImage] = [:]
-    @Published private(set) var contentHeight: CGFloat = FinderMetrics.emptyHeight + FinderMetrics.searchHeight + FinderMetrics.hintHeight
+    @Published private(set) var contentHeight: CGFloat = FinderMetrics.emptyHeight + FinderMetrics.searchHeight + FinderMetrics.footerHeight
     @Published var isVisible = false
     /// The key to let go of to switch, shown in the hint line; nil when the list was opened by a mouse button.
     @Published private(set) var releaseKey: String?
@@ -345,9 +348,15 @@ final class FinderModel: ObservableObject {
             guard hypot(now.x - openedPointer.x, now.y - openedPointer.y) > 3 else { return }
             pointerMoved = true
         }
+        // Cards sliding under a resting pointer (while the desktops are scrolled) are not the pointer choosing them.
+        let now = NSEvent.mouseLocation
+        guard hypot(now.x - lastHoverPoint.x, now.y - lastHoverPoint.y) > 2 else { return }
+        lastHoverPoint = now
         guard item.id != selected?.id else { return }
         select(item.id)
     }
+
+    private var lastHoverPoint = CGPoint.zero
 
     func setFavicon(_ image: NSImage, for host: String) {
         favicons[host] = image
@@ -370,9 +379,12 @@ final class FinderModel: ObservableObject {
         return rows.flatMap { $0 }.filter { listed.contains($0) }
     }
 
+    /// The display the popup was opened on; set before `begin`, and kept while it is open (the pointer may move away).
+    var homeDisplayID: CGDirectDisplayID?
+
     private func rebuildOverview() {
         let started = Date()
-        let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode)
+        let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
         overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode)
         grid = Self.grid(of: overview, mode: mode, perRow: columns, tabsPerRow: tabColumns)
         let took = Date().timeIntervalSince(started) * 1000
@@ -443,14 +455,12 @@ final class FinderModel: ObservableObject {
     /// The panel has one height, or less on a small screen; the body scrolls inside it.
     private func updateHeight() {
         if let lockedHeight { contentHeight = lockedHeight; return }
-        var chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight
+        var chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight
         if mode == .tabs, !tabNotices.isEmpty { chrome += FinderMetrics.noticeHeight }
         if items.isEmpty {
             contentHeight = chrome + FinderMetrics.emptyHeight
             return
         }
-        if !overview.isFlat { chrome += FinderMetrics.railHeight }
-        if !results.isEmpty { chrome += FinderMetrics.infoHeight }
         // The same body height for windows and tabs (and for any text typed), so switching between them doesn't make the
         // popup jump; what doesn't fit scrolls inside its desktop.
         contentHeight = chrome + max(FinderMetrics.minBody, min(FinderMetrics.bodyHeight, bodyBudget))

@@ -19,6 +19,8 @@ final class FinderPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
+        // One look, always light: the glass, the white tiles and the shadows are drawn for it.
+        appearance = NSAppearance(named: .aqua)
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
@@ -288,9 +290,10 @@ final class WindowFinder {
         let showsPictures = settings.showPreviews && WindowThumbnailer.hasAccess
         let visible = screen.visibleFrame
         // The panel starts high and may be tall, so many windows are seen at once; beyond that the body scrolls.
-        let chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight + FinderMetrics.railHeight + FinderMetrics.infoHeight + FinderMetrics.noticeHeight
+        let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.noticeHeight
         let budget = max(FinderMetrics.minBody, visible.height * 0.9 - 2 * FinderMetrics.inset - chrome)
         model.isVisible = false
+        model.homeDisplayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
         model.begin(
             items: items,
             releaseKey: byHold ? settings.key.symbol : nil,
@@ -604,3 +607,4 @@ final class WindowFinder {
         }
     }
 }
+

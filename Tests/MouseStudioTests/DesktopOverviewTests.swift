@@ -42,6 +42,29 @@ struct DesktopOverviewTests {
         #expect(!columns[0].isHere)
     }
 
+    @Test func youAreOnTheDisplayThePopupIsOn() {
+        let a = SpaceKey(display: 1, id: 10), b = SpaceKey(display: 1, id: 11)
+        let c = SpaceKey(display: 2, id: 20), d = SpaceKey(display: 2, id: 21)
+        let two = [
+            [SpaceColumnInfo(key: a, number: 1, isVisible: true), SpaceColumnInfo(key: b, number: 2, isVisible: false)],
+            [SpaceColumnInfo(key: c, number: 1, isVisible: false), SpaceColumnInfo(key: d, number: 2, isVisible: true)],
+        ]
+        let displays = [DisplayInfo(name: "Mac", isBuiltIn: true, id: 100), DisplayInfo(name: "Dell", isBuiltIn: false, id: 200)]
+        // The front window is on display 1, but the popup opens on display 2: you are on display 2's visible desktop.
+        let windows = [window("a", title: "Docs", space: a)]
+        let onSecond = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 200)
+        #expect(onSecond.homeDisplay == 1)
+        #expect(onSecond.allColumns.first(where: \.isHere)?.id == "2-21")
+        #expect(onSecond.allColumns.first(where: \.isHere)?.displayIndex == 1)
+        let onFirst = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 100)
+        #expect(onFirst.homeDisplay == 0)
+        #expect(onFirst.allColumns.first(where: \.isHere)?.id == "1-10")
+        // An unknown display falls back to the window you came from.
+        let unknown = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 999)
+        #expect(unknown.allColumns.first(where: \.isHere)?.id == "1-10")
+        #expect(onSecond.allColumns.filter(\.startsDisplay).map(\.id) == ["2-20"])
+    }
+
     @Test func oneDesktopIsNotWorthShowing() {
         let single = [[SpaceColumnInfo(key: one, number: 1, isVisible: true)]]
         let windows = [window("a", title: "Docs", space: one)]
