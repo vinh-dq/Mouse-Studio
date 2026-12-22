@@ -70,6 +70,9 @@ struct WindowPlace {
 /// The desktops laid out as in Mission Control, each with the apps and windows (or the browser windows and tabs) on it.
 /// Shown under the list so a window can be found by where it is, not only by what it is called.
 struct DesktopOverview {
+    /// The symbol that tells a display's kind: the Mac's own screen, or one plugged in.
+    static func symbol(builtIn: Bool?) -> String { builtIn == true ? "laptopcomputer" : "display" }
+
     struct Group: Identifiable {
         let id: String
         /// Windows: the app. Tabs: the browser window, by its title, which is how it is told apart.
@@ -90,19 +93,29 @@ struct DesktopOverview {
         /// Another display's desktop that is on screen now.
         let isShown: Bool
         let groups: [Group]
-        /// "Display 2"; nil when there is only one display.
+        /// The display's name ("DELL U2723QE"), or "Display 2"; nil when there is only one display.
         var display: String? = nil
+        /// The Mac's own screen (true), one plugged in (false); nil when there is one display or it is unknown.
+        var isBuiltIn: Bool? = nil
+        /// 0 for the first display, 1 for the next…
+        var displayIndex = 0
+        /// The first desktop of a display after the first: where one display ends and the next begins.
+        var startsDisplay = false
         var count: Int { groups.reduce(0) { $0 + $1.items.count } }
     }
 
     struct Row: Identifiable {
         let id: Int
-        /// "Display 2"; nil when there is only one display.
+        /// The display's name, or "Display 2"; nil when there is only one display.
         let name: String?
+        /// The Mac's own screen (true), one plugged in (false); nil when unknown.
+        var isBuiltIn: Bool? = nil
         let columns: [Column]
     }
 
     var rows: [Row] = []
+    /// The display the popup is on (0 = the first one listed).
+    var homeDisplay = 0
     /// Every desktop, left to right (the displays one after the other).
     var allColumns: [Column] { rows.flatMap(\.columns) }
     /// One list with no desktops to tell apart: no headers.
@@ -128,7 +141,7 @@ struct DesktopOverview {
     // MARK: Building
 
     /// Everything in one list, for when there is a single desktop.
-    static func flat(items: [WindowItem], mode: FinderMode) -> DesktopOverview {
+    static func flat(items: [WindowItem], mode: FinderMode, displays: [DisplayInfo?] = [], homeDisplayID: CGDirectDisplayID? = nil) -> DesktopOverview {
         let column = Column(id: "all", title: "", isHere: false, isShown: false, groups: groups(items, tabs: mode == .tabs, column: "all"))
         return DesktopOverview(rows: [Row(id: 0, name: nil, columns: [column])], isFlat: true)
     }
@@ -136,10 +149,13 @@ struct DesktopOverview {
 
     /// `windows` is every window found (to know where you are); `items` is what is listed. Each item says which desktop
     /// it is on (`spaceKey`), or that it is on none or on an unknown one.
-    static func build(layout: [[SpaceColumnInfo]], items: [WindowItem], windows: [WindowItem], mode: FinderMode) -> DesktopOverview {
+    static func build(layout: [[SpaceColumnInfo]], items: [WindowItem], windows: [WindowItem], mode: FinderMode, displays: [DisplayInfo?] = [], homeDisplayID: CGDirectDisplayID? = nil) -> DesktopOverview {
         guard layout.reduce(0, { $0 + $1.count }) > 1 else { return DesktopOverview() }
         let items = mode == .tabs ? attach(tabs: items, to: windows) : items
-        let here = windows.first { $0.spaceKey != nil }?.spaceKey ?? layout.compactMap { $0.first(where: \.isVisible)?.key }.first
+        // Where you are: the desktop showing on the display the popup is on; else the one the window you came from is on.
+        let home = homeDisplayID.flatMap { id in displays.firstIndex { $0?.id == id } }
+        let here = home.flatMap { layout[$0].first(where: \.isVisible)?.key }
+            ?? windows.first { $0.spaceKey != nil }?.spaceKey ?? layout.compactMap { $0.first(where: \.isVisible)?.key }.first
 
         var byKey: [SpaceKey: [WindowItem]] = [:]
         var onNone: [WindowItem] = []
@@ -184,14 +200,19 @@ struct DesktopOverview {
                                           groups: groups(onNone, tabs: mode == .tabs, column: "none")), at: 0)
                 }
             }
-            let name = layout.count > 1 ? String(localized: "Display \(index + 1)") : nil
-            rows.append(Row(id: index, name: name, columns: columns.map { column in
+            let info = index < displays.count ? displays[index] : nil
+            let name = layout.count > 1 ? (info?.name ?? String(localized: "Display \(index + 1)")) : nil
+            let builtIn = layout.count > 1 ? info?.isBuiltIn : nil
+            rows.append(Row(id: index, name: name, isBuiltIn: builtIn, columns: columns.map { column in
                 var named = column
                 named.display = name
+                named.isBuiltIn = builtIn
+                named.displayIndex = index
+                named.startsDisplay = index > 0 && column.id == columns.first?.id
                 return named
             }))
         }
-        return DesktopOverview(rows: rows)
+        return DesktopOverview(rows: rows, homeDisplay: home ?? 0)
     }
 
     private static func groupID(_ item: WindowItem) -> String { "\(item.pid)-\(item.tab?.windowID ?? 0)" }

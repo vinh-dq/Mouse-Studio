@@ -1,31 +1,123 @@
 import SwiftUI
 
+/// The look of the finder: milky glass for the sheet, soft white tiles lifted off it by a wide, faint shadow.
+enum FinderStyle {
+    /// The blue-grey every shadow is tinted with, so they read as one light source.
+    static let shadow = Color(red: 0.12, green: 0.16, blue: 0.31)
+    /// Three whites only, so the blocks read as one family: the veil over the glass, the surfaces on it (pills, trays),
+    /// and the tiles on those.
+    static let veil = 0.42
+    static let surface = 0.30
+    static let tile = 0.52
+    static let edge = 0.8
+}
+
+/// A soft shadow drawn once, as a stretchable picture, and then only moved about. A live blurred `.shadow` is
+/// redrawn every frame while its view moves (the desktops sliding sideways), which is what made scrolling drop frames.
+/// The inside of the shape is left clear, so a translucent tile is not dirtied by its own shadow.
+struct SoftShadow: View {
+    let cornerRadius: CGFloat
+    let blur: CGFloat
+    let y: CGFloat
+    let color: Color
+
+    var body: some View {
+        let pad = Self.reach(blur: blur, y: y)
+        let inset = pad + cornerRadius
+        Image(nsImage: ShadowImages.image(cornerRadius: cornerRadius, blur: blur, y: y, color: NSColor(color)))
+            .resizable(capInsets: EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset), resizingMode: .stretch)
+            .padding(-pad)
+            .allowsHitTesting(false)
+    }
+
+    /// How far the shadow reaches beyond the shape.
+    static func reach(blur: CGFloat, y: CGFloat) -> CGFloat { ceil(blur * 1.6 + abs(y)) }
+}
+
+@MainActor
+enum ShadowImages {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(cornerRadius: CGFloat, blur: CGFloat, y: CGFloat, color: NSColor) -> NSImage {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        let key = "\(cornerRadius)/\(blur)/\(y)/\(rgb.redComponent),\(rgb.greenComponent),\(rgb.blueComponent),\(rgb.alphaComponent)"
+        if let cached = cache[key] { return cached }
+        let pad = SoftShadow.reach(blur: blur, y: y)
+        let inset = pad + cornerRadius
+        let side = 2 * inset + 2
+        // A real bitmap, drawn once (a drawing handler would be run again each time the picture is used).
+        let scale = max(2, NSScreen.main?.backingScaleFactor ?? 2)
+        let pixels = Int(ceil(side * scale))
+        guard let context = CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return NSImage() }
+        context.scaleBy(x: scale, y: scale)
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        let shape = CGRect(x: pad, y: pad, width: side - 2 * pad, height: side - 2 * pad)
+        let path = CGPath(roundedRect: shape, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        // Only outside the shape: clip its inside away.
+        context.addRect(rect)
+        context.addPath(path)
+        context.clip(using: .evenOdd)
+        // Draw the shape far off to the side, so only its shadow (brought back by the offset) lands in the picture.
+        let far: CGFloat = 20_000
+        context.setShadow(offset: CGSize(width: far * scale, height: -y * scale), blur: blur * scale, color: rgb.cgColor)
+        context.translateBy(x: -far, y: 0)
+        context.setFillColor(NSColor.black.cgColor)
+        context.addPath(path)
+        context.fillPath()
+        let image = context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: side, height: side)) } ?? NSImage()
+        cache[key] = image
+        return image
+    }
+}
+
 extension View {
-    /// Liquid Glass where macOS has it, a blurred material before that.
-    @ViewBuilder
+    /// A soft shadow under the view, as a picture (see `SoftShadow`).
+    func softShadow(cornerRadius: CGFloat, blur: CGFloat, y: CGFloat, color: Color) -> some View {
+        background { SoftShadow(cornerRadius: cornerRadius, blur: blur, y: y, color: color) }
+    }
+
+    /// The sheet of the finder: a blurred material under a white veil, so it is milky and the text stays easy to read over
+    /// any picture. (Not `glassEffect`: Liquid Glass keeps the GPU at 60-80% for as long as the popup is open and made
+    /// scrolling drop frames; a material costs about a quarter of that.)
     func finderGlass(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self
-                .glassEffect(.regular, in: shape)
-                // A bright rim at the top and a faint dark line outside give the edge of the glass its shape,
-                // also over a white page where glass alone would melt into the background.
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.7), .white.opacity(0.06), .white.opacity(0.32)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-                )
-                .overlay(shape.inset(by: -0.5).strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
-        } else {
-            self
-                .background(.regularMaterial, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
-        }
+        return self
+            .background(shape.fill(Color.white.opacity(FinderStyle.veil)))
+            .background(.thinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.55), lineWidth: 0.75))
+            // A faint grey line outside, so the edge shows over a white page too.
+            .overlay(shape.inset(by: -0.5).strokeBorder(FinderStyle.shadow.opacity(0.10), lineWidth: 0.5))
+    }
+
+    /// A floating pill, as the search line and the footer are: milky white, a white edge, a soft shadow.
+    func finderPill() -> some View {
+        self
+            .softShadow(cornerRadius: 28, blur: 12, y: 7, color: FinderStyle.shadow.opacity(0.14))
+            .background(Capsule().fill(Color.white.opacity(FinderStyle.surface)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(FinderStyle.edge), lineWidth: 1))
+    }
+
+    /// A tile (a window, a tab): white, with a white edge and a soft shadow. Chosen, it is ringed in blue with a
+    /// blue glow underneath.
+    func finderTile(cornerRadius: CGFloat, isSelected: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .softShadow(cornerRadius: cornerRadius, blur: isSelected ? 14 : 9, y: isSelected ? 10 : 7,
+                        color: isSelected ? Color.accentColor.opacity(0.38) : FinderStyle.shadow.opacity(0.14))
+            .background(shape.fill(isSelected ? Color.accentColor.opacity(0.07) : .clear))
+            .background(shape.fill(Color.white.opacity(FinderStyle.tile)))
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
+                    shape.inset(by: -3).strokeBorder(Color.accentColor.opacity(0.13), lineWidth: 3)
+                } else {
+                    shape.strokeBorder(Color.white.opacity(FinderStyle.edge), lineWidth: 1)
+                }
+            }
     }
 }
 
@@ -37,7 +129,6 @@ struct FinderView: View {
         let shape = RoundedRectangle(cornerRadius: FinderMetrics.cornerRadius, style: .continuous)
         VStack(spacing: 0) {
             SearchHeader(model: model)
-            Divider().opacity(0.2)
             Group {
                 if model.items.isEmpty {
                     EmptyState(model: model)
@@ -47,20 +138,15 @@ struct FinderView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.mode == .tabs, let notice = model.tabNotices.first(where: { if case .needsAccess = $0 { true } else { false } }) ?? model.tabNotices.first {
-                Divider().opacity(0.2)
                 NoticeBar(notice: notice)
             }
-            if let item = model.selected {
-                Divider().opacity(0.2)
-                SelectionInfoBar(item: item)
-            }
-            Divider().opacity(0.2)
-            HintBar(model: model)
+            FooterBar(model: model)
         }
         .frame(width: model.panelWidth, height: model.contentHeight)
         .clipShape(shape)
         .finderGlass(cornerRadius: FinderMetrics.cornerRadius)
-        .shadow(color: .black.opacity(0.26), radius: 26, y: 12)
+        .softShadow(cornerRadius: FinderMetrics.cornerRadius, blur: FinderMetrics.shadowRadius, y: FinderMetrics.shadowOffset, color: FinderStyle.shadow.opacity(0.22))
+        .softShadow(cornerRadius: FinderMetrics.cornerRadius, blur: 6, y: 2, color: FinderStyle.shadow.opacity(0.08))
         .padding(FinderMetrics.inset)
         .scaleEffect(model.isVisible || reduceMotion ? 1 : 0.96, anchor: .top)
         .opacity(model.isVisible ? 1 : 0)
@@ -98,15 +184,21 @@ private struct SearchHeader: View {
             Spacer(minLength: 8)
             if model.tabsEnabled { ModeSwitch(model: model) }
             Text("\(model.results.count)")
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 9)
-                .frame(minWidth: 28, minHeight: 22)
-                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                .padding(.horizontal, 10)
+                .frame(minWidth: 32, minHeight: 26)
+                .background(Capsule().fill(FinderStyle.shadow.opacity(0.07)))
                 .contentTransition(.numericText())
                 .animation(.snappy(duration: 0.2), value: model.results.count)
         }
-        .padding(.horizontal, 22)
+        .padding(.leading, 22)
+        .padding(.trailing, 14)
+        .frame(height: 56)
+        .finderPill()
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
         .frame(height: FinderMetrics.searchHeight)
     }
 }
@@ -131,15 +223,15 @@ struct Thumbnail: View {
     let showsPicture: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
         ZStack(alignment: .bottomLeading) {
-            shape.fill(Color.primary.opacity(0.06))
+            shape.fill(Color(white: 0.94))
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .padding(4)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(5)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let icon = item.icon {
                     Image(nsImage: icon)
@@ -157,14 +249,13 @@ struct Thumbnail: View {
             }
         }
         .overlay(alignment: .topTrailing) { badges.padding(5) }
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(FinderStyle.shadow.opacity(0.12), lineWidth: 0.5))
         .clipShape(shape)
     }
 
     @ViewBuilder private var badges: some View {
         HStack(spacing: 4) {
             if item.isMinimized { Badge(symbol: "minus", text: "Minimized") }
-            if item.isOnOtherSpace { Badge(symbol: "rectangle.on.rectangle", text: "Other desktop") }
             if item.isAppHidden && !item.isMinimized { Badge(symbol: "eye.slash", text: "Hidden") }
         }
     }
@@ -247,23 +338,38 @@ extension WindowItem {
 
 // MARK: - Hints
 
-private struct HintBar: View {
+/// The chosen window (or tab) in full on the left, the keys on the right: one floating pill.
+private struct FooterBar: View {
     @ObservedObject var model: FinderModel
 
     var body: some View {
-        HStack(spacing: 16) {
-            if model.mode == .windows, let releaseKey = model.releaseKey {
-                Hint(keys: [releaseKey], text: "Release to switch")
+        HStack(spacing: 14) {
+            if let item = model.selected {
+                SelectionInfoBar(item: item)
             } else {
-                Hint(keys: ["↩"], text: "Switch")
+                Spacer(minLength: 0)
             }
-            Hint(keys: ["↑", "↓", "←", "→"], text: "Select")
-            Hint(keys: ["⌘W"], text: "Close")
-            if model.tabsEnabled { Hint(keys: ["⇥"], text: model.mode == .tabs ? "Windows" : "Tabs") }
-            Hint(keys: ["esc"], text: "Cancel")
+            HStack(spacing: 14) {
+                if model.mode == .windows, let releaseKey = model.releaseKey {
+                    Hint(keys: [releaseKey], text: "Release to switch")
+                } else {
+                    Hint(keys: ["↩"], text: "Switch")
+                }
+                Hint(keys: ["↑", "↓", "←", "→"], text: "Select")
+                Hint(keys: ["⌘W"], text: "Close")
+                if model.tabsEnabled { Hint(keys: ["⇥"], text: model.mode == .tabs ? "Windows" : "Tabs") }
+                Hint(keys: ["esc"], text: "Cancel")
+            }
+            .layoutPriority(1)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: FinderMetrics.hintHeight)
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(height: 56)
+        .finderPill()
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+        .frame(height: FinderMetrics.footerHeight)
     }
 }
 
@@ -288,11 +394,11 @@ struct Keycap: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 10.5, weight: .medium))
-            .padding(.horizontal, 5)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+            .font(.system(size: 10.5, weight: .semibold))
+            .padding(.horizontal, 6)
+            .frame(minWidth: 20, minHeight: 20)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.8)))
+            .shadow(color: FinderStyle.shadow.opacity(0.18), radius: 2.5, y: 1.5)
     }
 }
 
@@ -310,7 +416,7 @@ private struct ModeSwitch: View {
             segment(.tabs, title: "Tabs", symbol: "square.on.square")
         }
         .padding(3)
-        .background(Capsule().fill(Color.primary.opacity(0.07)))
+        .background(Capsule().fill(FinderStyle.shadow.opacity(0.07)))
         .animation(.snappy(duration: 0.22), value: model.mode)
     }
 
@@ -322,13 +428,13 @@ private struct ModeSwitch: View {
                 Text(title).font(.system(size: 12, weight: isSelected ? .semibold : .medium))
             }
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
+            .padding(.horizontal, 13)
+            .frame(height: 28)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.primary.opacity(0.13))
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                        .fill(Color.white)
+                        .shadow(color: FinderStyle.shadow.opacity(0.2), radius: 5, y: 2)
                         .matchedGeometryEffect(id: "pill", in: pill)
                 }
             }

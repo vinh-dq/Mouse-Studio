@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -17,7 +18,40 @@ struct SpaceColumnInfo: Sendable {
     let isVisible: Bool
 }
 
+/// A display as the user knows it: its name, and whether it is the Mac's own screen or one plugged in.
+struct DisplayInfo: Sendable {
+    let name: String
+    let isBuiltIn: Bool
+    let id: CGDirectDisplayID
+
+    /// The display the pointer is on, which is where the popup opens.
+    static var underPointer: CGDirectDisplayID? {
+        let point = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+        return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
+    }
+}
+
 enum WindowSpaces {
+    /// The displays in the same order as `layout()`. An entry is nil when the screen can't be identified.
+    static func displays() -> [DisplayInfo?] {
+        guard let connection = SkyLight.mainConnection?(),
+              let displays = SkyLight.copyDisplaySpaces?(connection)?.takeRetainedValue() as? [[String: Any]] else { return [] }
+        let screens: [(uuid: String, id: CGDirectDisplayID, name: String)] = NSScreen.screens.compactMap { screen in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            let id = CGDirectDisplayID(number.uint32Value)
+            guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+            return ((CFUUIDCreateString(nil, uuid) as String).lowercased(), id, screen.localizedName)
+        }
+        return displays.map { display in
+            let identifier = (display["Display Identifier"] as? String)?.lowercased()
+            let match = identifier == "main"
+                ? screens.first { $0.id == CGMainDisplayID() }
+                : screens.first { $0.uuid == identifier }
+            return match.map { DisplayInfo(name: $0.name, isBuiltIn: CGDisplayIsBuiltin($0.id) != 0, id: $0.id) }
+        }
+    }
+
     /// What is known about where one window is, found in a single pass.
     struct Resolved {
         /// "Desktop 2", "Full screen", "All desktops"; nil when there is one desktop on one display (it would say nothing).
