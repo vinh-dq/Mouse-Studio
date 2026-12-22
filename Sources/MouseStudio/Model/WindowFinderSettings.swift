@@ -62,6 +62,15 @@ enum FinderCardSize: String, Codable, CaseIterable, Sendable {
         case .small: 6
         }
     }
+
+    /// Cards to a row inside one desktop, when desktops stand side by side.
+    var desktopColumns: Int {
+        switch self {
+        case .large: 1
+        case .medium: 2
+        case .small: 3
+        }
+    }
 }
 
 /// Settings of "Find Windows": hold a key, type part of a window's title, let go to jump there.

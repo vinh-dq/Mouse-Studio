@@ -21,6 +21,14 @@ private struct CardContext {
 /// so the whole picture stays in view; the chips above jump to a desktop.
 struct UnifiedBody: View {
     @ObservedObject var model: FinderModel
+    /// The leftmost desktop in view, when there are more than fit.
+    @LocalState private var firstInView = 0
+    /// The desktop scrolled to the left edge.
+    @LocalState private var scrolled: String?
+
+    private func desktopID(of id: String?, in desktops: [DesktopOverview.Column]) -> String? {
+        desktops.first { column in column.groups.contains { $0.items.contains { $0.id == id } } }?.id
+    }
 
     var body: some View {
         let context = CardContext(
@@ -34,48 +42,66 @@ struct UnifiedBody: View {
             hover: { [model] in model.hover($0) },
             tap: { [model] in model.onCommitItem?($0) }
         )
-        ScrollViewReader { proxy in
+        let desktops = model.overview.allColumns
+        let width = model.overview.columnWidth(panelWidth: model.panelWidth)
+        do {
             VStack(spacing: 0) {
                 if !model.overview.isFlat {
                     DesktopRail(
                         overview: model.overview,
                         selectedID: context.selectedID,
-                        select: { id in withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) } }
+                        select: { id in
+                            if let index = desktops.firstIndex(where: { $0.id == id }) {
+                                firstInView = min(index, max(0, desktops.count - FinderMetrics.visibleDesktops))
+                            }
+                            withAnimation(.snappy(duration: 0.25)) { scrolled = id }
+                        }
                     )
                     Divider().opacity(0.2)
                 }
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if model.hasTypedText, model.results.isEmpty { NoMatchRow(model: model) }
-                        ForEach(model.overview.rows) { row in
-                            if let name = row.name {
-                                Label(name, systemImage: "display")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .textCase(.uppercase)
-                                    .foregroundStyle(.secondary)
-                                    .frame(height: FinderMetrics.displayLabel, alignment: .bottom)
-                                    .padding(.horizontal, 2)
-                            }
-                            ForEach(row.columns) { column in
-                                DesktopSection(
-                                    column: column, mode: model.mode, isFlat: model.overview.isFlat,
-                                    columns: model.columns, context: context
-                                )
-                            }
+                if model.hasTypedText, model.results.isEmpty {
+                    NoMatchRow(model: model).padding(.horizontal, FinderMetrics.bodyPadding)
+                }
+                // The desktops side by side (three fill the width); more are reached by scrolling sideways.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(desktops) { column in
+                            DesktopSection(
+                                column: column, mode: model.mode, isFlat: model.overview.isFlat,
+                                perRow: model.columns, tabsPerRow: model.tabColumns,
+                                padding: model.overview.columnPadding, context: context
+                            )
+                            .frame(width: width)
+                            // The space before a column belongs to it, so it can be scrolled to with its margin.
+                            .padding(.leading, FinderMetrics.desktopGap)
+                            .id(column.id)
                         }
+                        Color.clear.frame(width: FinderMetrics.desktopGap, height: 1)
                     }
-                    .padding(.horizontal, FinderMetrics.bodyPadding)
+                    .scrollTargetLayout()
+                    .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.bottom, 14)
                 }
-                .onChange(of: context.selectedID) { _, id in
-                    guard let id else { return }
-                    withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id) }
-                }
-                .onAppear {
-                    guard let id = context.selectedID else { return }
-                    DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
-                }
+                .scrollPosition(id: $scrolled, anchor: .leading)
+                .onChange(of: context.selectedID) { _, id in reveal(id, in: desktops, animated: true) }
+                .onAppear { DispatchQueue.main.async { reveal(context.selectedID, in: desktops, animated: false) } }
             }
+        }
+    }
+
+    /// Keeps the chosen window's desktop in view: the first desktop in view moves just far enough, so arrowing
+    /// past the right edge brings the next desktops in.
+    private func reveal(_ id: String?, in desktops: [DesktopOverview.Column], animated: Bool) {
+        guard desktops.count > FinderMetrics.visibleDesktops, !model.overview.isFlat,
+              let target = desktopID(of: id, in: desktops), let index = desktops.firstIndex(where: { $0.id == target }) else { return }
+        let span = FinderMetrics.visibleDesktops
+        if index < firstInView { firstInView = index } else if index >= firstInView + span { firstInView = index - span + 1 }
+        firstInView = min(max(0, firstInView), desktops.count - span)
+        let first = desktops[firstInView].id
+        if animated {
+            withAnimation(.snappy(duration: 0.25)) { scrolled = first }
+        } else {
+            scrolled = first
         }
     }
 }
@@ -150,62 +176,93 @@ private struct Chip: View {
     }
 }
 
-/// One desktop: its title, then its windows as cards (or its browser windows holding their tabs).
+/// One desktop, a column of its own: its title, then its windows as cards (or its browser windows holding their tabs).
+/// A desktop with more than fits scrolls down.
 private struct DesktopSection: View {
     let column: DesktopOverview.Column
     let mode: FinderMode
     let isFlat: Bool
-    let columns: Int
+    let perRow: Int
+    let tabsPerRow: Int
+    let padding: CGFloat
     let context: CardContext
 
     var body: some View {
         let listed = context.matched.map { matched in column.groups.reduce(0) { $0 + $1.items.filter { matched.contains($0.id) }.count } }
-        // With text typed, a desktop with nothing listed shrinks to its title.
-        let collapsed = listed == 0 && column.count > 0
-        VStack(alignment: .leading, spacing: 8) {
-            if !isFlat { header(listed: listed).id(column.id) }
-            if !collapsed {
-                if column.groups.isEmpty {
-                    Text("Empty").font(.system(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 6).padding(.bottom, 8)
-                } else if mode == .windows {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: FinderMetrics.cardGap), count: columns),
-                        spacing: FinderMetrics.cardGap
-                    ) {
-                        ForEach(column.groups.flatMap(\.items)) { item in
-                            WindowCardView(
-                                item: item, query: context.query, image: context.thumbnails[item.id], showsPicture: context.showsPictures,
-                                isDimmed: context.isDimmed(item), isSelected: context.selectedID == item.id,
-                                isCurrent: context.currentID == item.id, hover: context.hover, tap: context.tap
-                            )
-                            .equatable()
-                            .id(item.id)
-                        }
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            if !isFlat { header(listed: listed).padding(.horizontal, padding + 4) }
+            ScrollViewReader { inner in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        cards
                     }
-                    .padding(.bottom, FinderMetrics.sectionGap)
-                } else {
-                    ForEach(column.groups) { group in TabGroupView(group: group, context: context) }
+                    .padding(padding)
+                }
+                .onChange(of: context.selectedID) { _, id in
+                    guard let id, contains(id) else { return }
+                    withAnimation(.snappy(duration: 0.2)) { inner.scrollTo(id) }
+                }
+                .onAppear {
+                    guard let id = context.selectedID, contains(id) else { return }
+                    DispatchQueue.main.async { inner.scrollTo(id, anchor: .center) }
                 }
             }
         }
-        .opacity(collapsed ? 0.5 : 1)
+        .background { if !isFlat { shape.fill(Color.primary.opacity(0.035)) } }
     }
 
+    private func contains(_ id: String) -> Bool {
+        column.groups.contains { $0.items.contains { $0.id == id } }
+    }
+
+    @ViewBuilder private var cards: some View {
+        if column.groups.isEmpty {
+            Text("Empty").font(.system(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 6).padding(.bottom, 8)
+        } else if mode == .windows {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: FinderMetrics.cardGap), count: perRow),
+                spacing: FinderMetrics.cardGap
+            ) {
+                ForEach(column.groups.flatMap(\.items)) { item in
+                    WindowCardView(
+                        item: item, query: context.query, image: context.thumbnails[item.id], showsPicture: context.showsPictures,
+                        isDimmed: context.isDimmed(item), isSelected: context.selectedID == item.id,
+                        isCurrent: context.currentID == item.id, compact: !isFlat, hover: context.hover, tap: context.tap
+                    )
+                    .equatable()
+                    .id(item.id)
+                }
+            }
+            .padding(.bottom, FinderMetrics.sectionGap)
+        } else {
+            ForEach(column.groups) { group in TabGroupView(group: group, perRow: tabsPerRow, context: context) }
+        }
+    }
+
+    /// Two lines, as a column is narrow: the desktop and where you are, then how many it holds.
     private func header(listed: Int?) -> some View {
-        HStack(spacing: 10) {
-            Text(column.title).font(.system(size: 15, weight: .bold))
-            if column.isHere {
-                Tag(text: String(localized: "You are here"), emphasized: true)
-            } else if column.isShown {
-                Tag(text: String(localized: "On screen"), emphasized: false)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(column.display.map { "\($0) · \(column.title)" } ?? column.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if column.isHere {
+                    Tag(text: String(localized: "You are here"), emphasized: true)
+                } else if column.isShown {
+                    Tag(text: String(localized: "On screen"), emphasized: false)
+                }
+                Spacer(minLength: 0)
             }
-            Text(mode == .windows ? String(localized: "\(column.count) windows") : String(localized: "\(column.count) tabs"))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            if let listed, column.count > 0 {
-                Text("· " + String(localized: "\(listed) match")).font(.system(size: 12)).foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(mode == .windows ? String(localized: "\(column.count) windows") : String(localized: "\(column.count) tabs"))
+                if let listed, column.count > 0 {
+                    Text("· " + String(localized: "\(listed) match"))
+                }
             }
-            Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
         }
         .frame(height: FinderMetrics.sectionHeader, alignment: .bottom)
         .padding(.bottom, 6)
@@ -236,12 +293,14 @@ private struct WindowCardView: View, Equatable {
     let isDimmed: Bool
     let isSelected: Bool
     let isCurrent: Bool
+    /// Narrow card: smaller type, more lines for the title.
+    let compact: Bool
     let hover: (WindowItem) -> Void
     let tap: (WindowItem) -> Void
 
     static func == (a: WindowCardView, b: WindowCardView) -> Bool {
         a.item.id == b.item.id && a.item.title == b.item.title && a.query == b.query && a.image === b.image
-            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isCurrent == b.isCurrent
+            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isCurrent == b.isCurrent && a.compact == b.compact
     }
 
     var body: some View {
@@ -256,15 +315,15 @@ private struct WindowCardView: View, Equatable {
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(isDimmed ? AttributedString(item.title) : Highlight.title(item.title, query: query))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(2)
+                    .font(.system(size: compact ? 11 : 12.5, weight: .semibold))
+                    .lineLimit(compact ? 3 : 2)
                 Text(item.appName)
-                    .font(.system(size: 11))
+                    .font(.system(size: compact ? 10 : 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 3)
-            .frame(maxWidth: .infinity, minHeight: FinderMetrics.cardTitleHeight - 4, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: (compact ? FinderMetrics.compactTitleHeight : FinderMetrics.cardTitleHeight) - 4, alignment: .topLeading)
         }
         .padding(FinderMetrics.cardPadding)
         .background(shape.fill(isSelected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05)))
@@ -281,9 +340,10 @@ private struct WindowCardView: View, Equatable {
     }
 }
 
-/// One browser window: its tabs as small cards, three to a row.
+/// One browser window: its tabs as small cards, `perRow` to a row.
 private struct TabGroupView: View {
     let group: DesktopOverview.Group
+    let perRow: Int
     let context: CardContext
 
     var body: some View {
@@ -311,7 +371,7 @@ private struct TabGroupView: View {
             }
             .frame(height: FinderMetrics.tabGroupHeader - 6)
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FinderMetrics.tabGap), count: FinderMetrics.tabColumns),
+                columns: Array(repeating: GridItem(.flexible(), spacing: FinderMetrics.tabGap), count: perRow),
                 spacing: FinderMetrics.tabGap
             ) {
                 ForEach(group.items) { item in

@@ -203,6 +203,52 @@ struct FinderModelTests {
         #expect(model.selected?.id == "w9")
     }
 
+    /// Three desktops side by side: desktop 1 holds a0-a3, desktop 2 holds b0, desktop 3 holds c0.
+    private func desktops() -> FinderModel {
+        let keys = [SpaceKey(display: 1, id: 1), SpaceKey(display: 1, id: 2), SpaceKey(display: 1, id: 3)]
+        let model = FinderModel()
+        model.spaceLayout = { [keys.enumerated().map { SpaceColumnInfo(key: $1, number: $0 + 1, isVisible: $0 == 0) }] }
+        func item(_ id: String, _ key: SpaceKey) -> WindowItem {
+            var w = window(id, "App", id)
+            w.spaceKey = key
+            return w
+        }
+        let items = ["a0", "a1", "a2", "a3"].map { item($0, keys[0]) } + [item("b0", keys[1]), item("c0", keys[2])]
+        model.begin(items: items, releaseKey: "⌥", showsPictures: false, cardSize: .medium, availableWidth: 1400)
+        return model
+    }
+
+    @Test func desktopsSideBySideHoldTwoCardsToARowAtMediumSize() {
+        let model = desktops()
+        #expect(!model.overview.isFlat)
+        #expect(model.columns == 2)
+    }
+
+    @Test func rightAndLeftCrossFromOneDesktopToTheNext() {
+        let model = desktops()
+        model.select("a1")          // end of the first row of desktop 1: a0 a1 / a2 a3
+        model.moveSide(1)
+        #expect(model.selected?.id == "b0")
+        model.moveSide(1)
+        #expect(model.selected?.id == "c0")
+        model.moveSide(-1)
+        #expect(model.selected?.id == "b0")
+        model.moveSide(-1)
+        #expect(model.selected?.id == "a1")   // back to the end of the nearest row
+    }
+
+    @Test func upAndDownStayInsideOneDesktop() {
+        let model = desktops()
+        model.select("a1")
+        model.moveRow(1)
+        #expect(model.selected?.id == "a3")
+        model.moveRow(1)
+        #expect(model.selected?.id == "a3")   // does not leave for another desktop
+        model.select("b0")
+        model.moveRow(1)
+        #expect(model.selected?.id == "b0")
+    }
+
     @Test func closingAWindowKeepsTheSelectionNearby() {
         let model = model(count: 4)
         model.move(1)
@@ -504,5 +550,23 @@ struct TabSettingsTests {
         settings.tabShortcut = KeyCombo(keyCode: 17, modifiers: [.option, .shift], keyLabel: "T")
         let decoded = try JSONDecoder().decode(WindowFinderSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
+    }
+}
+
+@Suite("Finder height")
+@MainActor
+struct FinderHeightTests {
+    @Test func windowsAndTabsShareOneHeight() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        func item(_ id: String) -> WindowItem {
+            WindowItem(id: id, pid: 1, windowID: nil, appName: "App", bundleID: "App", title: id, isMinimized: false,
+                       isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil, icon: nil)
+        }
+        let few = [item("a"), item("b")]
+        model.begin(items: few, releaseKey: "⌥", showsPictures: false, availableWidth: 1500)
+        let windows = model.contentHeight
+        model.begin(items: (0..<30).map { item("t\($0)") }, releaseKey: "⌥", showsPictures: false, availableWidth: 1500)
+        #expect(model.contentHeight == windows)
     }
 }
