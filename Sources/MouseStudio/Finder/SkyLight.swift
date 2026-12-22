@@ -9,6 +9,7 @@ enum SkyLight {
     typealias PostEvent = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
     typealias MainConnection = @convention(c) () -> Int32
     typealias CopyDisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    typealias SetCurrentSpace = @convention(c) (Int32, CFString, Int) -> Void
     typealias CopySpacesForWindows = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 
     private static let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
@@ -21,6 +22,7 @@ enum SkyLight {
     static let postEvent = symbol("SLPSPostEventRecordTo", as: PostEvent.self)
     static let mainConnection = symbol("CGSMainConnectionID", as: MainConnection.self)
     static let copyDisplaySpaces = symbol("CGSCopyManagedDisplaySpaces", as: CopyDisplaySpaces.self)
+    static let setCurrentSpace = symbol("CGSManagedDisplaySetCurrentSpace", as: SetCurrentSpace.self)
     static let copySpacesForWindows = symbol("CGSCopySpacesForWindows", as: CopySpacesForWindows.self)
 
     /// Names of the calls that are missing on this Mac.
@@ -30,6 +32,7 @@ enum SkyLight {
         if postEvent == nil { names.append("SLPSPostEventRecordTo") }
         if mainConnection == nil { names.append("CGSMainConnectionID") }
         if copyDisplaySpaces == nil { names.append("CGSCopyManagedDisplaySpaces") }
+        if setCurrentSpace == nil { names.append("CGSManagedDisplaySetCurrentSpace") }
         if copySpacesForWindows == nil { names.append("CGSCopySpacesForWindows") }
         return names
     }
