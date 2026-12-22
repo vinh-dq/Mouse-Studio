@@ -451,6 +451,7 @@ final class WindowFinder {
     private func resizePanel() {
         guard isShown, let panel else { return }
         let target = frame(for: model.contentHeight, on: Self.screenUnderPointer())
+        guard model.animatesResize else { panel.setFrame(target, display: true); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)

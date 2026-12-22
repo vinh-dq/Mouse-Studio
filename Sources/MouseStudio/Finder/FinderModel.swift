@@ -65,6 +65,10 @@ final class FinderModel: ObservableObject {
     @Published private(set) var windowItems: [WindowItem] = []
     @Published private(set) var tabItems: [WindowItem] = []
     @Published private(set) var mode = FinderMode.windows
+    /// False while switching between windows and tabs, so the popup doesn't animate its size on the way.
+    @Published private(set) var animatesResize = true
+    /// The height the popup had when switching between windows and tabs; kept until it is opened again.
+    private var lockedHeight: CGFloat?
     @Published private(set) var loading: Set<FinderMode> = []
     @Published private(set) var tabNotices: [TabNotice] = []
     /// The items the typed text lists, best first. Everything else stays on screen, faded.
@@ -173,6 +177,8 @@ final class FinderModel: ObservableObject {
         overview = DesktopOverview()
         grid = []
         mode = .windows
+        animatesResize = true
+        lockedHeight = nil
         results = []
         thumbnails = [:]
         query = ""
@@ -211,13 +217,27 @@ final class FinderModel: ObservableObject {
     }
 
     func setLoading(_ mode: FinderMode, _ isLoading: Bool) {
-        if isLoading { loading.insert(mode) } else { loading.remove(mode) }
+        if isLoading { loading.insert(mode) } else {
+            loading.remove(mode)
+            // What the load brought in has been laid out by the next turn; from then on resizing animates again.
+            if mode == self.mode { DispatchQueue.main.async { [weak self] in self?.animatesResize = true } }
+        }
     }
 
     /// Switches between windows and tabs. What was typed stays.
     func setMode(_ new: FinderMode) {
         guard new != mode else { return }
+        // Switching keeps the popup as it is: no opening or closing while the other list comes in.
+        animatesResize = false
+        // The popup keeps the size it has: the other list (still loading, no notices, no rail…) must not resize it.
+        lockedHeight = items.isEmpty ? nil : contentHeight
         mode = new
+        if !loading.contains(new) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.loading.contains(self.mode) else { return }
+                self.animatesResize = true
+            }
+        }
         interacted = true
         rebuildOverview()
         refilter(keeping: nil)
@@ -422,6 +442,7 @@ final class FinderModel: ObservableObject {
 
     /// The panel has one height, or less on a small screen; the body scrolls inside it.
     private func updateHeight() {
+        if let lockedHeight { contentHeight = lockedHeight; return }
         var chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight
         if mode == .tabs, !tabNotices.isEmpty { chrome += FinderMetrics.noticeHeight }
         if items.isEmpty {

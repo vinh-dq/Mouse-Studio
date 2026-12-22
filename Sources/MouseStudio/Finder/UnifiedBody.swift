@@ -83,10 +83,34 @@ struct UnifiedBody: View {
                     .padding(.bottom, 14)
                 }
                 .scrollPosition(id: $scrolled, anchor: .leading)
+                .overlay(alignment: .leading) {
+                    if canStep(-1, desktops) { EdgeHint(direction: -1) { step(-1, in: desktops) } }
+                }
+                .overlay(alignment: .trailing) {
+                    if canStep(1, desktops) { EdgeHint(direction: 1) { step(1, in: desktops) } }
+                }
+                .animation(.easeOut(duration: 0.2), value: firstInView)
+                .onChange(of: scrolled) { _, id in
+                    // Keeps the edge hints right after a drag or a trackpad swipe moved the desktops.
+                    guard let id, let index = desktops.firstIndex(where: { $0.id == id }) else { return }
+                    firstInView = min(index, max(0, desktops.count - FinderMetrics.visibleDesktops))
+                }
                 .onChange(of: context.selectedID) { _, id in reveal(id, in: desktops, animated: true) }
                 .onAppear { DispatchQueue.main.async { reveal(context.selectedID, in: desktops, animated: false) } }
             }
         }
+    }
+
+    private func canStep(_ direction: Int, _ desktops: [DesktopOverview.Column]) -> Bool {
+        guard !model.overview.isFlat, desktops.count > FinderMetrics.visibleDesktops else { return false }
+        return direction < 0 ? firstInView > 0 : firstInView < desktops.count - FinderMetrics.visibleDesktops
+    }
+
+    /// Moves one desktop to the left or right.
+    private func step(_ direction: Int, in desktops: [DesktopOverview.Column]) {
+        guard canStep(direction, desktops) else { return }
+        firstInView += direction
+        withAnimation(.snappy(duration: 0.3)) { scrolled = desktops[firstInView].id }
     }
 
     /// Keeps the chosen window's desktop in view: the first desktop in view moves just far enough, so arrowing
@@ -102,6 +126,47 @@ struct UnifiedBody: View {
             withAnimation(.snappy(duration: 0.25)) { scrolled = first }
         } else {
             scrolled = first
+        }
+    }
+}
+
+/// A soft shade and a small chevron at the edge of the desktops when more lie beyond it.
+/// Resting the pointer on it scrolls that way, one desktop at a time; clicking it does one step.
+private struct EdgeHint: View {
+    let direction: Int
+    let step: () -> Void
+    @LocalState private var hovering = false
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.primary.opacity(hovering ? 0.12 : 0.06), .clear],
+                startPoint: direction < 0 ? .leading : .trailing, endPoint: direction < 0 ? .trailing : .leading
+            )
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hovering ? .primary : .secondary)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(.ultraThinMaterial))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(hovering ? 0.25 : 0.12), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                .scaleEffect(hovering ? 1.12 : 1)
+        }
+        .frame(width: 46)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: step)
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .transition(.opacity)
+        .task(id: hovering) {
+            guard hovering else { return }
+            // A short pause so passing by doesn't scroll, then a step every moment the pointer stays.
+            try? await Task.sleep(for: .milliseconds(350))
+            while !Task.isCancelled {
+                step()
+                try? await Task.sleep(for: .milliseconds(650))
+            }
         }
     }
 }
@@ -209,7 +274,15 @@ private struct DesktopSection: View {
                 }
             }
         }
-        .background { if !isFlat { shape.fill(Color.primary.opacity(0.035)) } }
+        .background {
+            if !isFlat {
+                // The desktop you are on is lit up: a brighter fill and a yellow edge, instead of a "You are here" label.
+                shape.fill(column.isHere ? Color(nsColor: .systemYellow).opacity(0.05) : Color.primary.opacity(0.035))
+            }
+        }
+        .overlay {
+            if !isFlat && column.isHere { shape.strokeBorder(Color(nsColor: .systemYellow).opacity(0.85), lineWidth: 2) }
+        }
     }
 
     private func contains(_ id: String) -> Bool {
@@ -248,9 +321,7 @@ private struct DesktopSection: View {
                     .font(.system(size: 15, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                if column.isHere {
-                    Tag(text: String(localized: "You are here"), emphasized: true)
-                } else if column.isShown {
+                if column.isShown && !column.isHere {
                     Tag(text: String(localized: "On screen"), emphasized: false)
                 }
                 Spacer(minLength: 0)

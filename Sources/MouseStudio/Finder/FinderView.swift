@@ -65,8 +65,8 @@ struct FinderView: View {
         .scaleEffect(model.isVisible || reduceMotion ? 1 : 0.96, anchor: .top)
         .opacity(model.isVisible ? 1 : 0)
         .animation(reduceMotion ? .easeOut(duration: 0.1) : .spring(duration: 0.3, bounce: 0.12), value: model.isVisible)
-        .animation(.snappy(duration: 0.2), value: model.contentHeight)
-        .animation(.snappy(duration: 0.2), value: model.panelWidth)
+        .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.contentHeight)
+        .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.panelWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
