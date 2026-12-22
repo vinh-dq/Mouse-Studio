@@ -90,6 +90,8 @@ struct DesktopOverview {
         /// Another display's desktop that is on screen now.
         let isShown: Bool
         let groups: [Group]
+        /// "Display 2"; nil when there is only one display.
+        var display: String? = nil
         var count: Int { groups.reduce(0) { $0 + $1.items.count } }
     }
 
@@ -101,37 +103,26 @@ struct DesktopOverview {
     }
 
     var rows: [Row] = []
+    /// Every desktop, left to right (the displays one after the other).
+    var allColumns: [Column] { rows.flatMap(\.columns) }
     /// One list with no desktops to tell apart: no headers.
     var isFlat = false
 
     /// Worth showing by desktop only when there is more than one desktop to tell apart.
     var isUseful: Bool { rows.reduce(0) { $0 + $1.columns.count } > 1 }
 
-    // MARK: Height
-
-    /// The height of everything drawn, to size the panel to it.
-    func neededHeight(mode: FinderMode, panelWidth: CGFloat, columns: Int) -> CGFloat {
+    /// The width of one desktop's column: three fill the panel; more are scrolled to. A single list takes it all.
+    func columnWidth(panelWidth: CGFloat) -> CGFloat {
         let m = FinderMetrics.self
-        let cardHeight = m.cardHeight(panelWidth: panelWidth, columns: columns)
-        var total: CGFloat = 14
-        for row in rows {
-            if row.name != nil { total += m.displayLabel }
-            for column in row.columns {
-                if !isFlat { total += m.sectionHeader }
-                if column.groups.isEmpty {
-                    total += 30
-                } else if mode == .windows {
-                    let lines = CGFloat((column.count + columns - 1) / columns)
-                    total += lines * cardHeight + max(0, lines - 1) * m.cardGap + m.sectionGap
-                } else {
-                    for group in column.groups {
-                        let lines = CGFloat((group.items.count + m.tabColumns - 1) / m.tabColumns)
-                        total += m.tabGroupHeader + lines * m.tabHeight + max(0, lines - 1) * m.tabGap + 2 * m.tabGroupPadding + m.cardGap
-                    }
-                }
-            }
-        }
-        return total
+        let count = isFlat ? 1 : max(1, min(m.visibleDesktops, allColumns.count))
+        return (panelWidth - 2 * m.bodyPadding - CGFloat(count - 1) * m.desktopGap) / CGFloat(count)
+    }
+
+    /// Room around the cards inside a column; a single list has none.
+    var columnPadding: CGFloat { isFlat ? 0 : FinderMetrics.desktopPadding }
+
+    func cardWidth(panelWidth: CGFloat, perRow: Int) -> CGFloat {
+        FinderMetrics.cardWidth(width: columnWidth(panelWidth: panelWidth) - 2 * columnPadding, perRow: perRow)
     }
 
     // MARK: Building
@@ -193,7 +184,12 @@ struct DesktopOverview {
                                           groups: groups(onNone, tabs: mode == .tabs, column: "none")), at: 0)
                 }
             }
-            rows.append(Row(id: index, name: layout.count > 1 ? String(localized: "Display \(index + 1)") : nil, columns: columns))
+            let name = layout.count > 1 ? String(localized: "Display \(index + 1)") : nil
+            rows.append(Row(id: index, name: name, columns: columns.map { column in
+                var named = column
+                named.display = name
+                return named
+            }))
         }
         return DesktopOverview(rows: rows)
     }

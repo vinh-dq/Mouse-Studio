@@ -504,8 +504,8 @@ final class WindowFinder {
         case 48: // tab: between windows and tabs (one step through the list when tabs are off)
             if settings.tabsEnabled { switchMode() } else { model.move(flags.contains(.shift) ? -1 : 1) }
             return true
-        case 123: model.move(-1); return true
-        case 124: model.move(1); return true
+        case 123: model.moveSide(-1); return true
+        case 124: model.moveSide(1); return true
         case 125: model.moveRow(1); return true
         case 126: model.moveRow(-1); return true
         case 49: // space
@@ -584,7 +584,7 @@ final class WindowFinder {
         let targets = ordered.compactMap { item in item.windowID.map { (item.id, $0) } }
         let thumbnailer = self.thumbnailer
         let preparing = prepareTask
-        let width = FinderMetrics.cardWidth(panelWidth: model.panelWidth, columns: model.columns)
+        let width = model.cardWidth
         thumbnailTask = Task { [weak self] in
             if let preparing { await preparing.value } else { await thumbnailer.prepare() }
             var index = 0

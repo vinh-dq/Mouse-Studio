@@ -62,12 +62,17 @@ struct DesktopOverviewTests {
         #expect(overview.rows[0].columns.map(\.count) == [1, 1, 0])
     }
 
-    @Test func neededHeightGrowsWithWindows() {
-        let few = [window("a", title: "Docs", space: one)]
-        let many = few + (0..<7).map { window("w\($0)", title: "Mail \($0)", space: one) }
-        let small = DesktopOverview.build(layout: layout, items: few, windows: few, mode: .windows).neededHeight(mode: .windows, panelWidth: 1120, columns: 6)
-        let large = DesktopOverview.build(layout: layout, items: many, windows: many, mode: .windows).neededHeight(mode: .windows, panelWidth: 1120, columns: 6)
-        #expect(large > small)
+    @Test func desktopsStandSideBySideThreeAcrossTheWidth() {
+        let windows = [window("a", title: "Docs", space: one)]
+        let overview = DesktopOverview.build(layout: layout, items: windows, windows: windows, mode: .windows)
+        #expect(overview.allColumns.count == 3)
+        let width = overview.columnWidth(panelWidth: 1120)
+        // Three columns and the gaps between fill the panel inside its padding.
+        #expect(abs(3 * width + 2 * FinderMetrics.desktopGap + 2 * FinderMetrics.bodyPadding - 1120) < 0.01)
+        // A fourth desktop does not make the columns narrower: it is scrolled to.
+        let four = [layout[0] + [SpaceColumnInfo(key: SpaceKey(display: 1, id: 40), number: 4, isVisible: false)]]
+        let wide = DesktopOverview.build(layout: four, items: windows, windows: windows, mode: .windows)
+        #expect(wide.columnWidth(panelWidth: 1120) == width)
     }
 
     @Test func aSingleDesktopIsOneListWithoutHeaders() {
@@ -75,9 +80,6 @@ struct DesktopOverviewTests {
         let flat = DesktopOverview.flat(items: windows, mode: .windows)
         #expect(flat.isFlat && !flat.isUseful)
         #expect(flat.rows.count == 1 && flat.rows[0].columns.count == 1 && flat.rows[0].columns[0].count == 2)
-        // No header is counted in its height.
-        let sectioned = DesktopOverview.build(layout: layout, items: windows, windows: windows, mode: .windows)
-        #expect(flat.neededHeight(mode: .windows, panelWidth: 1120, columns: 6) < sectioned.neededHeight(mode: .windows, panelWidth: 1120, columns: 6))
     }
 
     private func tab(_ id: String, win: Int, bounds: CGRect?, pid: pid_t = 1, title: String? = nil, app: String = "Safari") -> WindowItem {

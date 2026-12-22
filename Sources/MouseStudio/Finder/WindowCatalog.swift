@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 
 @_silgen_name("_AXUIElementGetWindow")
 private func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
@@ -169,8 +170,35 @@ enum WindowCatalog {
 
 /// What can be done to a window once it is chosen.
 enum WindowActions {
+    /// Switches to the window, then checks it did: if the window is not in front a moment later (something else took the
+    /// focus back as the list closed), it is asked for again. What happened goes into the finder's log.
     static func focus(_ item: WindowItem) {
         DispatchQueue.global(qos: .userInitiated).async {
+            perform(item)
+            guard let windowID = item.windowID, item.tab == nil else { return }
+            for attempt in 1...2 {
+                Thread.sleep(forTimeInterval: 0.9)
+                if isInFront(windowID, pid: item.pid) {
+                    FinderLog.shared.note("focus: window in front (check \(attempt))")
+                    return
+                }
+                FinderLog.shared.note("focus: window NOT in front (check \(attempt)); asking again")
+                perform(item)
+            }
+        }
+    }
+
+    /// The window server lists windows front to back: the first ordinary window on screen is the one in front.
+    private static func isInFront(_ windowID: CGWindowID, pid: pid_t) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        for info in list where (info[kCGWindowLayer as String] as? Int ?? 0) == 0 {
+            return (info[kCGWindowNumber as String] as? CGWindowID) == windowID && (info[kCGWindowOwnerPID as String] as? pid_t) == pid
+        }
+        return false
+    }
+
+    private static func perform(_ item: WindowItem) {
+        do {
             let app = NSRunningApplication(processIdentifier: item.pid)
             if app?.isHidden == true { app?.unhide() }
             if let element = item.element, item.isMinimized {
@@ -191,13 +219,29 @@ enum WindowActions {
                 AXUIElementSetAttributeValue(AXUIElementCreateApplication(item.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
                 app?.activate()
             }
-            // A window on another desktop is not in the app's window list until that desktop shows; its element has to
-            // be found by asking for the app's elements one by one. Raising it is what switches to its desktop.
+            // A window on another desktop is not in the app's window list until that desktop shows, so its element has to
+            // be found some other way, tried in this order: one found before; asking for the app's elements one by one
+            // (quick, but a browser numbers its elements as it goes, so a late window can be far along); and last, showing
+            // its desktop, after which the app lists it like any window. Raising it is what switches to its desktop.
             var element = item.element
+            var showedDesktop = false
             if element == nil, let windowID = item.windowID {
                 let started = Date()
-                element = axWindow(pid: item.pid, windowID: windowID) ?? hiddenWindow(pid: item.pid, windowID: windowID)
-                FinderLog.shared.note(String(format: "other-desktop window: element %@ after %.0f ms", element == nil ? "NOT found" : "found", Date().timeIntervalSince(started) * 1000))
+                var how = "known"
+                element = cachedElement(windowID)
+                if element == nil { how = "list"; element = axWindow(pid: item.pid, windowID: windowID) }
+                if element == nil { how = "search"; element = hiddenWindow(pid: item.pid, windowID: windowID, budget: 0.6) }
+                if element == nil, WindowSpaces.show(desktopOf: windowID) {
+                    showedDesktop = true
+                    how = "desktop"
+                    for _ in 0..<12 {
+                        Thread.sleep(forTimeInterval: 0.1)
+                        element = axWindow(pid: item.pid, windowID: windowID)
+                        if element != nil { break }
+                    }
+                }
+                if let element { remember(element, for: windowID) }
+                FinderLog.shared.note(String(format: "other-desktop window: element %@ (%@) after %.0f ms", element == nil ? "NOT found" : "found", how, Date().timeIntervalSince(started) * 1000))
             }
             if let element {
                 AXUIElementPerformAction(element, kAXRaiseAction as CFString)
@@ -209,18 +253,41 @@ enum WindowActions {
                         makeKey(&psn, windowID)
                     }
                 }
+            } else if showedDesktop, let windowID = item.windowID {
+                var psn = ProcessSerialNumber()
+                if GetProcessForPID(item.pid, &psn) == 0 {
+                    _ = SkyLight.setFront?(&psn, windowID, 0x200)
+                    makeKey(&psn, windowID)
+                }
             } else if !switched {
                 app?.activate()
             }
         }
     }
 
-    /// Looks for a window's Accessibility element by trying element numbers 0…1999 of the app.
-    /// Gives up after a second and a half, so an app that is not answering can't keep this busy.
-    private static func hiddenWindow(pid: pid_t, windowID: CGWindowID) -> AXUIElement? {
-        let deadline = Date().addingTimeInterval(1.5)
-        for number in 0..<2000 {
-            if number % 25 == 0, Date() > deadline { return nil }
+    // Elements found for windows on other desktops, so the next switch to the same window needs no search.
+    private static let known = OSAllocatedUnfairLock(initialState: [CGWindowID: AXUIElement]())
+
+    private static func remember(_ element: AXUIElement, for windowID: CGWindowID) {
+        known.withLock { if $0.count > 200 { $0.removeAll() }; $0[windowID] = element }
+    }
+
+    /// An element found before, if it still stands for that window (a closed window's element no longer answers).
+    private static func cachedElement(_ windowID: CGWindowID) -> AXUIElement? {
+        guard let element = known.withLock({ $0[windowID] }) else { return nil }
+        var id: CGWindowID = 0
+        if _AXUIElementGetWindow(element, &id) == .success, id == windowID { return element }
+        known.withLock { _ = $0.removeValue(forKey: windowID) }
+        return nil
+    }
+
+    /// Looks for a window's Accessibility element by trying element numbers 0, 1, 2… of the app. A browser numbers its
+    /// elements as it goes, so a window opened late can have a number in the thousands (about 0.2 s for 10 000 numbers).
+    /// Stops when `budget` seconds have gone, not at a number, so an app that is not answering can't keep this busy.
+    private static func hiddenWindow(pid: pid_t, windowID: CGWindowID, budget: TimeInterval) -> AXUIElement? {
+        let deadline = Date().addingTimeInterval(budget)
+        for number in 0..<Int.max {
+            if number % 100 == 0, Date() > deadline { return nil }
             var token = Data(count: 20)
             token.withUnsafeMutableBytes { raw in
                 var pid32 = pid

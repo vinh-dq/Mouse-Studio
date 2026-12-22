@@ -3,7 +3,7 @@ import AppKit
 /// Sizes of the finder's panel. The panel is a glass card with room around it for its shadow.
 enum FinderMetrics {
     static let inset: CGFloat = 48
-    static let panelWidth: CGFloat = 1120
+    static let panelWidth: CGFloat = 1360
     static let searchHeight: CGFloat = 62
     static let railHeight: CGFloat = 46
     static let infoHeight: CGFloat = 58
@@ -13,12 +13,16 @@ enum FinderMetrics {
     static let cornerRadius: CGFloat = 30
     /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
     static let minBody: CGFloat = 250
+    /// How tall the scrolling body is, on a screen with room; the list is this tall however few windows or tabs it holds.
+    static let bodyHeight: CGFloat = 640
 
     static let bodyPadding: CGFloat = 20
     static let cardGap: CGFloat = 12
     static let cardPadding: CGFloat = 7
     /// Two lines of a name and a line for the app.
     static let cardTitleHeight: CGFloat = 52
+    /// With desktops side by side the cards are narrow: smaller type and three lines, so more of a long title shows.
+    static let compactTitleHeight: CGFloat = 66
     static let sectionHeader: CGFloat = 42
     static let displayLabel: CGFloat = 28
     static let sectionGap: CGFloat = 8
@@ -30,16 +34,23 @@ enum FinderMetrics {
     static let tabGroupHeader: CGFloat = 32
     static let tabGroupPadding: CGFloat = 8
 
+    // Desktops stand side by side, this many in view at once; more are reached by scrolling sideways.
+    static let visibleDesktops = 3
+    static let desktopGap: CGFloat = 20
+    /// Room inside a desktop's column, around its cards.
+    static let desktopPadding: CGFloat = 8
+
     static func width(available: CGFloat) -> CGFloat { min(panelWidth, available) }
 
-    static func cardWidth(panelWidth: CGFloat, columns: Int) -> CGFloat {
-        (panelWidth - 2 * bodyPadding - CGFloat(columns - 1) * cardGap) / CGFloat(columns)
+    /// `width` is the room for the cards of one desktop.
+    static func cardWidth(width: CGFloat, perRow: Int) -> CGFloat {
+        (width - CGFloat(perRow - 1) * cardGap) / CGFloat(perRow)
     }
 
     /// A picture 16 : 10 with the name under it.
-    static func cardHeight(panelWidth: CGFloat, columns: Int) -> CGFloat {
-        let inner = cardWidth(panelWidth: panelWidth, columns: columns) - 2 * cardPadding
-        return 2 * cardPadding + inner * 0.625 + cardTitleHeight
+    static func cardHeight(width: CGFloat, perRow: Int, compact: Bool = false) -> CGFloat {
+        let inner = cardWidth(width: width, perRow: perRow) - 2 * cardPadding
+        return 2 * cardPadding + inner * 0.625 + (compact ? compactTitleHeight : cardTitleHeight)
     }
 }
 
@@ -80,7 +91,12 @@ final class FinderModel: ObservableObject {
     var isLoading: Bool { loading.contains(mode) }
     var hasTypedText: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
     /// Windows per row.
-    var columns: Int { cardSize.columns }
+    /// Cards to a row of one desktop: a single list uses the whole width; with desktops side by side each is narrower.
+    var columns: Int { overview.isFlat ? cardSize.columns : cardSize.desktopColumns }
+    /// Tabs to a row of one browser window.
+    var tabColumns: Int { overview.isFlat ? FinderMetrics.tabColumns : 1 }
+    /// The width of a window card, to take its picture at.
+    var cardWidth: CGFloat { overview.cardWidth(panelWidth: panelWidth, perRow: columns) }
 
     /// True once the user typed, selected or looked at something. Letting go of the key then switches windows.
     private(set) var interacted = false
@@ -99,8 +115,9 @@ final class FinderModel: ObservableObject {
     /// The most height the scrolling body may take on this screen.
     private var bodyBudget: CGFloat = 520
     private var availableWidth: CGFloat = FinderMetrics.panelWidth + 2 * FinderMetrics.inset
-    /// The ids of every item as the rows are laid out, top to bottom, for moving with the arrow keys.
-    private var rows: [[String]] = []
+    /// The ids of every item as drawn: for each desktop (left to right), its rows top to bottom. For the arrow keys.
+    private var grid: [[[String]]] = []
+    private var rows: [[String]] { grid.flatMap { $0 } }
 
     var panelWidth: CGFloat { FinderMetrics.width(available: availableWidth) }
 
@@ -154,7 +171,7 @@ final class FinderModel: ObservableObject {
         loading = []
         folded = [:]
         overview = DesktopOverview()
-        rows = []
+        grid = []
         mode = .windows
         results = []
         thumbnails = [:]
@@ -249,20 +266,55 @@ final class FinderModel: ObservableObject {
         select(order[(current + step % order.count + order.count) % order.count])
     }
 
-    /// Up and down: the nearest listed window in the rows above or below, in the same column if there is one.
+    /// Left and right: along the row, then on into the next desktop (to the row nearest the same height). At the very
+    /// end it goes on through the list one window at a time, wrapping round.
+    func moveSide(_ step: Int) {
+        guard let id = selected?.id else { return }
+        let listed = Set(listedInViewOrder())
+        guard let place = locate(id) else { return }
+        let line = grid[place.desktop][place.row]
+        var next = place.column + step
+        while line.indices.contains(next) {
+            if listed.contains(line[next]) { select(line[next]); return }
+            next += step
+        }
+        var desktop = place.desktop + step
+        while grid.indices.contains(desktop) {
+            let lines = grid[desktop]
+            for row in lines.indices.sorted(by: { abs($0 - place.row) < abs($1 - place.row) }) {
+                let candidates = lines[row].filter { listed.contains($0) }
+                if let pick = step > 0 ? candidates.first : candidates.last { select(pick); return }
+            }
+            desktop += step
+        }
+        move(step)
+    }
+
+    /// Up and down: the nearest listed window in the rows above or below, in the same column if there is one. It stays
+    /// within its desktop.
     func moveRow(_ direction: Int) {
         guard let id = selected?.id else { return }
         let listed = Set(listedInViewOrder())
-        guard let row = rows.firstIndex(where: { $0.contains(id) }), let column = rows[row].firstIndex(of: id) else { return }
-        var target = row + direction
-        while rows.indices.contains(target) {
-            let candidates = rows[target].enumerated().filter { listed.contains($0.element) }
-            if let best = candidates.min(by: { abs($0.offset - column) < abs($1.offset - column) }) {
+        guard let place = locate(id) else { return }
+        let lines = grid[place.desktop]
+        var target = place.row + direction
+        while lines.indices.contains(target) {
+            let candidates = lines[target].enumerated().filter { listed.contains($0.element) }
+            if let best = candidates.min(by: { abs($0.offset - place.column) < abs($1.offset - place.column) }) {
                 select(best.element)
                 return
             }
             target += direction
         }
+    }
+
+    private func locate(_ id: String) -> (desktop: Int, row: Int, column: Int)? {
+        for (desktop, lines) in grid.enumerated() {
+            for (row, line) in lines.enumerated() {
+                if let column = line.firstIndex(of: id) { return (desktop, row, column) }
+            }
+        }
+        return nil
     }
 
     /// The pointer is over a window. Ignored until the pointer really moves, so a list that opens under a resting
@@ -287,7 +339,7 @@ final class FinderModel: ObservableObject {
 
     // MARK: Private
 
-    private func select(_ id: String) {
+    func select(_ id: String) {
         guard let index = results.firstIndex(where: { $0.id == id }) else { return }
         selection = index
         interacted = true
@@ -302,32 +354,30 @@ final class FinderModel: ObservableObject {
         let started = Date()
         let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode)
         overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode)
-        rows = Self.rows(of: overview, mode: mode, columns: columns)
+        grid = Self.grid(of: overview, mode: mode, perRow: columns, tabsPerRow: tabColumns)
         let took = Date().timeIntervalSince(started) * 1000
         if took > 8 { FinderLog.shared.note(String(format: "desktop overview built in %.0f ms", took)) }
     }
 
-    /// The rows as they are drawn: windows in cards `columns` to a row for each desktop, tabs three to a row for each
-    /// browser window.
-    private static func rows(of overview: DesktopOverview, mode: FinderMode, columns: Int) -> [[String]] {
-        var result: [[String]] = []
-        func add(_ ids: [String], perRow: Int) {
-            var index = 0
-            while index < ids.count {
-                result.append(Array(ids[index..<min(index + perRow, ids.count)]))
-                index += perRow
-            }
-        }
-        for row in overview.rows {
-            for column in row.columns {
-                if mode == .windows {
-                    add(column.groups.flatMap { $0.items.map(\.id) }, perRow: columns)
-                } else {
-                    for group in column.groups { add(group.items.map(\.id), perRow: FinderMetrics.tabColumns) }
+    /// The rows as they are drawn, for each desktop: windows in cards `perRow` to a row, tabs `tabsPerRow` to a row for
+    /// each browser window.
+    private static func grid(of overview: DesktopOverview, mode: FinderMode, perRow: Int, tabsPerRow: Int) -> [[[String]]] {
+        overview.allColumns.map { column in
+            var lines: [[String]] = []
+            func add(_ ids: [String], perRow: Int) {
+                var index = 0
+                while index < ids.count {
+                    lines.append(Array(ids[index..<min(index + perRow, ids.count)]))
+                    index += perRow
                 }
             }
+            if mode == .windows {
+                add(column.groups.flatMap { $0.items.map(\.id) }, perRow: perRow)
+            } else {
+                for group in column.groups { add(group.items.map(\.id), perRow: tabsPerRow) }
+            }
+            return lines
         }
-        return result
     }
 
     private func fold(_ list: [WindowItem]) {
@@ -370,7 +420,7 @@ final class FinderModel: ObservableObject {
         return results.count > 1 ? 1 : 0
     }
 
-    /// The panel is as tall as what it holds, up to what the screen allows; beyond that the body scrolls.
+    /// The panel has one height, or less on a small screen; the body scrolls inside it.
     private func updateHeight() {
         var chrome = FinderMetrics.searchHeight + FinderMetrics.hintHeight
         if mode == .tabs, !tabNotices.isEmpty { chrome += FinderMetrics.noticeHeight }
@@ -380,7 +430,8 @@ final class FinderModel: ObservableObject {
         }
         if !overview.isFlat { chrome += FinderMetrics.railHeight }
         if !results.isEmpty { chrome += FinderMetrics.infoHeight }
-        let needed = overview.neededHeight(mode: mode, panelWidth: panelWidth, columns: columns)
-        contentHeight = chrome + max(FinderMetrics.minBody, min(needed, bodyBudget))
+        // The same body height for windows and tabs (and for any text typed), so switching between them doesn't make the
+        // popup jump; what doesn't fit scrolls inside its desktop.
+        contentHeight = chrome + max(FinderMetrics.minBody, min(FinderMetrics.bodyHeight, bodyBudget))
     }
 }

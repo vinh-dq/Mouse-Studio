@@ -94,6 +94,26 @@ enum WindowSpaces {
         resolve(windowIDs).compactMapValues(\.key)
     }
 
+    /// Makes the desktop this window is on the one its display shows. After this the app lists the window like any
+    /// other, so it can be raised without knowing its Accessibility element beforehand. False when the window is on
+    /// no desktop or on all of them, or macOS doesn't offer the call.
+    static func show(desktopOf windowID: CGWindowID) -> Bool {
+        guard let connection = SkyLight.mainConnection?(),
+              let spacesForWindows = SkyLight.copySpacesForWindows,
+              let setSpace = SkyLight.setCurrentSpace,
+              let displays = SkyLight.copyDisplaySpaces?(connection)?.takeRetainedValue() as? [[String: Any]],
+              let ids = spacesForWindows(connection, 7, [Int(windowID)] as CFArray)?.takeRetainedValue() as? [Int],
+              ids.count == 1, let target = ids.first else { return false }
+        for display in displays {
+            guard let spaces = display["Spaces"] as? [[String: Any]],
+                  spaces.contains(where: { ($0["ManagedSpaceID"] as? Int ?? $0["id64"] as? Int) == target }),
+                  let uuid = display["Display Identifier"] as? String else { continue }
+            setSpace(connection, uuid as CFString, target)
+            return true
+        }
+        return false
+    }
+
     /// More than one desktop (or display) to show; with one there is nothing to look over.
     static var hasSeveralSpaces: Bool {
         layout().reduce(0) { $0 + $1.count } > 1
