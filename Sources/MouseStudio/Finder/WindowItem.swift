@@ -27,6 +27,8 @@ struct WindowItem: Identifiable, WindowSearchable, @unchecked Sendable {
     var isOnNoDesktop = false
     /// For a tab: the title of the window it is in, as the windows list shows it, once that window is found.
     var windowTitle: String?
+    /// For a tab: the id of that window in the windows list, whose picture stands for the tab's window.
+    var hostWindowID: String?
 }
 
 extension WindowItem {

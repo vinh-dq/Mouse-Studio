@@ -103,17 +103,20 @@ extension View {
 
     /// A tile (a window, a tab): white, with a white edge and a soft shadow. Chosen, it is ringed in blue with a
     /// blue glow underneath.
-    func finderTile(cornerRadius: CGFloat, isSelected: Bool = false) -> some View {
+    func finderTile(cornerRadius: CGFloat, isSelected: Bool = false, isMatch: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return self
             .softShadow(cornerRadius: cornerRadius, blur: isSelected ? 14 : 9, y: isSelected ? 10 : 7,
                         color: isSelected ? Color.accentColor.opacity(0.38) : FinderStyle.shadow.opacity(0.14))
             .background(shape.fill(isSelected ? Color.accentColor.opacity(0.07) : .clear))
-            .background(shape.fill(Color.white.opacity(FinderStyle.tile)))
+            .background(shape.fill(Color.white.opacity(isMatch ? 0.8 : FinderStyle.tile)))
             .overlay {
                 if isSelected {
                     shape.strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
                     shape.inset(by: -3).strokeBorder(Color.accentColor.opacity(0.13), lineWidth: 3)
+                } else if isMatch {
+                    // Listed by what was typed (or the chosen filter): a light blue edge, so the matches stand out.
+                    shape.strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1.5)
                 } else {
                     shape.strokeBorder(Color.white.opacity(FinderStyle.edge), lineWidth: 1)
                 }
@@ -129,6 +132,8 @@ struct FinderView: View {
         let shape = RoundedRectangle(cornerRadius: FinderMetrics.cornerRadius, style: .continuous)
         VStack(spacing: 0) {
             SearchHeader(model: model)
+            // Above the body, so a recent window's picture can reach over it.
+            if model.showsFilterRow { FilterBar(model: model).zIndex(2) }
             Group {
                 if model.items.isEmpty {
                     EmptyState(model: model)
@@ -226,6 +231,10 @@ struct Thumbnail: View {
         let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
         ZStack(alignment: .bottomLeading) {
             shape.fill(Color(white: 0.94))
+            // No picture (yet): the app's icon on a wash of its colour, so windows of different apps still look apart.
+            if image == nil {
+                shape.fill(LinearGradient(colors: [AppTint.color(for: item).opacity(0.30), AppTint.color(for: item).opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
             if let image {
                 Image(nsImage: image)
                     .resizable()
@@ -345,7 +354,10 @@ private struct FooterBar: View {
     var body: some View {
         HStack(spacing: 14) {
             if let item = model.selected {
-                SelectionInfoBar(item: item)
+                SelectionInfoBar(
+                    item: item, picture: model.picture(for: item), showsPicture: model.showsPictures,
+                    favicon: item.tab.flatMap { $0.isPrivate ? nil : model.favicons[$0.host] }
+                )
             } else {
                 Spacer(minLength: 0)
             }
@@ -364,7 +376,7 @@ private struct FooterBar: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 16)
-        .frame(height: 56)
+        .frame(height: 64)
         .finderPill()
         .padding(.horizontal, 18)
         .padding(.top, 4)
@@ -402,6 +414,282 @@ struct Keycap: View {
     }
 }
 
+
+// MARK: - Recent and filter chips
+
+/// A picture of a window (or the browser window holding a tab); with none, the app's icon on a wash of its colour.
+struct PictureTile: View {
+    let image: NSImage?
+    let icon: NSImage?
+    var tint: Color = .accentColor
+    var cornerRadius: CGFloat = 8
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            shape.fill(Color(white: 0.94))
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit().padding(2)
+            } else {
+                shape.fill(LinearGradient(colors: [tint.opacity(0.30), tint.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                if let icon {
+                    GeometryReader { proxy in
+                        let side = min(proxy.size.width, proxy.size.height) * 0.55
+                        Image(nsImage: icon).resizable().interpolation(.high)
+                            .frame(width: side, height: side)
+                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    }
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(FinderStyle.shadow.opacity(0.12), lineWidth: 0.5))
+    }
+}
+
+/// The row under the search line: the windows (or tabs) used last, then one chip for each app (or site).
+struct FilterBar: View {
+    @ObservedObject var model: FinderModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if !model.recents.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 4)
+                    ForEach(model.recents) { RecentButton(model: model, item: $0) }
+                }
+                Rectangle().fill(FinderStyle.shadow.opacity(0.12)).frame(width: 1, height: 28)
+            }
+            // Room above and below for the chips' shadows, which the clipping would cut off.
+            ChipRail(height: FinderMetrics.filterHeight) {
+                HStack(spacing: 6) {
+                    ForEach(model.chips) { ChipButton(model: model, chip: $0) }
+                }
+                .padding(.vertical, 9)
+                .padding(.horizontal, 2)
+            }
+            .id(model.mode)
+        }
+        .padding(.horizontal, 26)
+        .frame(height: FinderMetrics.filterHeight)
+    }
+}
+
+/// A row that moves sideways with the mouse wheel (up or down, or a trackpad swipe) or by dragging it, and fades at an edge
+/// where more lies beyond. Clicking what is in it still works: only a real drag moves it.
+private struct ChipRail<Content: View>: View {
+    let content: Content
+    let height: CGFloat
+    @LocalState private var offset: CGFloat = 0
+    @LocalState private var dragStart: CGFloat?
+    @LocalState private var contentWidth: CGFloat = 0
+    @LocalState private var railWidth: CGFloat = 0
+
+    init(height: CGFloat, @ViewBuilder content: () -> Content) {
+        self.height = height
+        self.content = content()
+    }
+
+    private var maxOffset: CGFloat { max(0, contentWidth - railWidth) }
+    private func clamped(_ value: CGFloat) -> CGFloat { min(max(0, value), maxOffset) }
+
+    var body: some View {
+        // The rail takes the room that is left and no more (what it holds is an overlay, so its width doesn't count),
+        // and what lies past its edge is clipped.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
+                    railWidth = width
+                    offset = min(offset, max(0, contentWidth - width))
+                }
+            })
+            .overlay(alignment: .leading) {
+                content
+                    .fixedSize()
+                    .background(GeometryReader { proxy in
+                        Color.clear.onChange(of: proxy.size.width, initial: true) { _, width in
+                            contentWidth = width
+                            offset = min(offset, max(0, width - railWidth))
+                        }
+                    })
+                    .offset(x: -offset)
+            }
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                LinearGradient(colors: [offset > 2 ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                Rectangle()
+                LinearGradient(colors: [.black, offset < maxOffset - 2 ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            })
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in
+                        if dragStart == nil { dragStart = offset }
+                        offset = clamped((dragStart ?? 0) - value.translation.width)
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .background(WheelCatcher { delta in offset = clamped(offset - delta) })
+    }
+}
+
+
+
+/// Hears the wheel while the pointer is over it, and takes those events so the popup behind doesn't also move.
+private struct WheelCatcher: NSViewRepresentable {
+    let onScroll: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> WheelView {
+        let view = WheelView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ view: WheelView, context: Context) { view.onScroll = onScroll }
+
+    final class WheelView: NSView {
+        var onScroll: ((CGFloat) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, event.window === self.window,
+                      self.bounds.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+                let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+                let delta = abs(dx) > abs(dy) ? dx : dy
+                // A wheel's notch is a small number; a trackpad already reports points.
+                self.onScroll?(event.hasPreciseScrollingDeltas ? delta : delta * 14)
+                return nil
+            }
+        }
+
+        isolated deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}
+
+private struct ChipButton: View {
+    @ObservedObject var model: FinderModel
+    let chip: FilterChip
+
+    var body: some View {
+        let isOn = model.chip == chip.key
+        HStack(spacing: 6) {
+            Group {
+                if model.mode == .tabs {
+                    SiteTile(host: chip.key, size: 24, image: model.favicons[chip.key])
+                } else if let icon = chip.icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 24, height: 24)
+            Text(chip.label)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: 150)
+                .fixedSize()
+            Text("\(chip.count)")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(isOn ? Color.white.opacity(0.8) : Color.secondary)
+        }
+        .foregroundStyle(isOn ? Color.white : Color.primary)
+        .padding(.leading, 6)
+        .padding(.trailing, 12)
+        .frame(height: 36)
+        .softShadow(cornerRadius: 18, blur: 6, y: 3, color: isOn ? Color.accentColor.opacity(0.38) : FinderStyle.shadow.opacity(0.10))
+        .background(Capsule().fill(isOn ? Color.accentColor : Color.white.opacity(0.55)))
+        .overlay(Capsule().strokeBorder(isOn ? Color.accentColor : Color.white.opacity(FinderStyle.edge), lineWidth: 1))
+        .opacity(model.chip != nil && !isOn ? 0.5 : 1)
+        .contentShape(Capsule())
+        .onTapGesture { model.toggleChip(chip.key) }
+        .animation(.easeOut(duration: 0.12), value: isOn)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(chip.label), \(chip.count)")
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A recent window: just its icon, big enough to hit; resting the pointer on it shows its picture at once.
+private struct RecentButton: View {
+    @ObservedObject var model: FinderModel
+    let item: WindowItem
+    @LocalState private var hovering = false
+
+    var body: some View {
+        Group {
+            if let tab = item.tab {
+                SiteTile(host: tab.host, size: 40, isPrivate: tab.isPrivate, image: tab.isPrivate ? nil : model.favicons[tab.host])
+            } else if let icon = item.icon {
+                Image(nsImage: icon).resizable().interpolation(.high).frame(width: 40, height: 40)
+                    .shadow(color: FinderStyle.shadow.opacity(0.25), radius: 3, y: 2)
+            } else {
+                Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary).frame(width: 40, height: 40)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(hovering ? 0.85 : 0)))
+        .scaleEffect(hovering ? 1.04 : 1)
+        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .onHover { hovering = $0 }
+        .onTapGesture { model.onCommitItem?(item) }
+        .overlay(alignment: .topLeading) {
+            if hovering {
+                RecentPreview(model: model, item: item)
+                    .offset(x: -6, y: 56)
+                    .allowsHitTesting(false)
+            }
+        }
+        .zIndex(hovering ? 10 : 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(item.subtitle)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct RecentPreview: View {
+    @ObservedObject var model: FinderModel
+    let item: WindowItem
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        VStack(alignment: .leading, spacing: 8) {
+            PictureTile(image: model.picture(for: item), icon: item.icon, tint: AppTint.color(for: item), cornerRadius: 12)
+                .frame(width: 234, height: 146)
+            HStack(spacing: 8) {
+                AppIconView(icon: item.icon)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(2)
+                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
+        }
+        .padding(8)
+        .frame(width: 250)
+        // An overlay is offered only the size of what it sits on; the card takes the size it needs.
+        .fixedSize()
+        .softShadow(cornerRadius: 18, blur: 18, y: 10, color: FinderStyle.shadow.opacity(0.30))
+        .background(shape.fill(Color.white.opacity(0.97)))
+        .overlay(shape.strokeBorder(Color.white, lineWidth: 1))
+    }
+
+    private var detail: String {
+        guard let tab = item.tab else { return item.subtitle }
+        return [tab.host, item.appName].joined(separator: " · ")
+    }
+}
 
 // MARK: - Windows or tabs
 

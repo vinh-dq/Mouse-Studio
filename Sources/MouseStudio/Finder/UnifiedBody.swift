@@ -17,11 +17,16 @@ private struct CardContext {
     let currentID: String?
     let thumbnails: [String: NSImage]
     let favicons: [String: NSImage]
+    /// Tabs whose page is open in another tab too.
+    let duplicates: Set<String>
+    /// The picture of the window a tabs' group is in, when there is one.
+    let groupPicture: (DesktopOverview.Group) -> NSImage?
     let showsPictures: Bool
     let hover: (WindowItem) -> Void
     let tap: (WindowItem) -> Void
 
     func isDimmed(_ item: WindowItem) -> Bool { matched.map { !$0.contains(item.id) } ?? false }
+    func isMatch(_ item: WindowItem) -> Bool { matched?.contains(item.id) ?? false }
 }
 
 /// Every window (or tab) at once, desktop below desktop from the top, as cards. What the typed text doesn't list fades,
@@ -40,11 +45,13 @@ struct UnifiedBody: View {
     var body: some View {
         let context = CardContext(
             query: model.query,
-            matched: model.hasTypedText ? Set(model.results.map(\.id)) : nil,
+            matched: model.isFiltering ? Set(model.results.map(\.id)) : nil,
             selectedID: model.selected?.id,
             currentID: model.mode == .windows ? model.windowItems.first?.id : nil,
             thumbnails: model.thumbnails,
             favicons: model.favicons,
+            duplicates: model.duplicates,
+            groupPicture: { [model] group in group.items.first.flatMap { model.picture(for: $0) } },
             showsPictures: model.showsPictures,
             hover: { [model] in model.hover($0) },
             tap: { [model] in model.onCommitItem?($0) }
@@ -53,7 +60,7 @@ struct UnifiedBody: View {
         let width = model.overview.columnWidth(panelWidth: model.panelWidth)
         do {
             VStack(spacing: 0) {
-                if model.hasTypedText, model.results.isEmpty {
+                if model.isFiltering, model.results.isEmpty {
                     NoMatchRow(model: model).padding(.horizontal, FinderMetrics.bodyPadding)
                 }
                 // The desktops side by side (three fill the width); more are reached by scrolling sideways.
@@ -86,11 +93,11 @@ struct UnifiedBody: View {
                 // several, and it always comes to rest with a desktop at the left edge.
                 .scrollTargetBehavior(DesktopSnap(pitch: width + FinderMetrics.desktopGap))
                 .overlay(alignment: .leading) {
-                    Group { if canStep(-1, desktops) { EdgeHint(direction: -1) { step(-1, in: desktops) } } }
+                    Group { if canStep(-1, desktops) { EdgeHint(direction: -1, hidden: hiddenMatches(-1, desktops, context)) { step(-1, in: desktops) } } }
                         .animation(.easeOut(duration: 0.2), value: canStep(-1, desktops))
                 }
                 .overlay(alignment: .trailing) {
-                    Group { if canStep(1, desktops) { EdgeHint(direction: 1) { step(1, in: desktops) } } }
+                    Group { if canStep(1, desktops) { EdgeHint(direction: 1, hidden: hiddenMatches(1, desktops, context)) { step(1, in: desktops) } } }
                         .animation(.easeOut(duration: 0.2), value: canStep(1, desktops))
                 }
                 .overlay(alignment: .bottom) {
@@ -132,6 +139,17 @@ struct UnifiedBody: View {
     private func canStep(_ direction: Int, _ desktops: [DesktopOverview.Column]) -> Bool {
         guard !model.overview.isFlat, desktops.count > FinderMetrics.visibleDesktops else { return false }
         return direction < 0 ? firstInView > 0 : firstInView < desktops.count - FinderMetrics.visibleDesktops
+    }
+
+    /// How many listed windows lie in the desktops out of view on that side (nothing is counted while nothing is typed).
+    private func hiddenMatches(_ direction: Int, _ desktops: [DesktopOverview.Column], _ context: CardContext) -> Int {
+        guard let matched = context.matched else { return 0 }
+        let span = FinderMetrics.visibleDesktops
+        let range = direction < 0 ? 0..<firstInView : min(desktops.count, firstInView + span)..<desktops.count
+        guard range.lowerBound < range.upperBound else { return 0 }
+        return desktops[range].reduce(0) { total, column in
+            total + column.groups.reduce(0) { sum, group in sum + group.items.filter { matched.contains($0.id) }.count }
+        }
     }
 
     /// Moves one desktop to the left or right.
@@ -214,6 +232,8 @@ private struct DisplaySeam: View {
 /// Resting the pointer on it scrolls that way, one desktop at a time; clicking it does one step.
 private struct EdgeHint: View {
     let direction: Int
+    /// Listed windows that lie beyond this edge, out of view.
+    var hidden = 0
     let step: () -> Void
     @LocalState private var hovering = false
 
@@ -224,6 +244,17 @@ private struct EdgeHint: View {
             .frame(width: 34, height: 34)
             .softShadow(cornerRadius: 17, blur: 7, y: 4, color: FinderStyle.shadow.opacity(hovering ? 0.34 : 0.26))
             .background(Circle().fill(Color.white.opacity(0.92)))
+            .overlay(alignment: .topTrailing) {
+                if hidden > 0 {
+                    Text("\(hidden)")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Capsule().fill(Color.accentColor))
+                        .offset(x: 6, y: -5)
+                }
+            }
             .scaleEffect(hovering ? 1.12 : 1)
             .padding(.horizontal, 12)
             .frame(maxHeight: .infinity)
@@ -341,7 +372,7 @@ private struct DesktopSection: View {
                     WindowCardView(
                         item: item, query: context.query, image: context.thumbnails[item.id], showsPicture: context.showsPictures,
                         isDimmed: context.isDimmed(item), isSelected: context.selectedID == item.id,
-                        isCurrent: context.currentID == item.id, compact: !isFlat, hover: context.hover, tap: context.tap
+                        isMatch: context.isMatch(item), isCurrent: context.currentID == item.id, compact: !isFlat, hover: context.hover, tap: context.tap
                     )
                     .equatable()
                     .id(item.id)
@@ -373,10 +404,20 @@ private struct DesktopSection: View {
                 Tag(text: String(localized: "On screen"), emphasized: false)
             }
             Spacer(minLength: 0)
-            Text(countText(listed: listed))
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if let listed, column.count > 0 {
+                Text("\(listed) / \(column.count)")
+                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                    .foregroundStyle(listed > 0 ? Color.white : Color.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(listed > 0 ? Color.accentColor : FinderStyle.shadow.opacity(0.08)))
+                    .lineLimit(1)
+            } else {
+                Text(countText(listed: listed))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .frame(height: FinderMetrics.sectionHeader)
     }
@@ -410,6 +451,8 @@ private struct WindowCardView: View, Equatable {
     let showsPicture: Bool
     let isDimmed: Bool
     let isSelected: Bool
+    /// Listed by what was typed, or by the chosen filter.
+    let isMatch: Bool
     let isCurrent: Bool
     /// Narrow card: smaller type, more lines for the title.
     let compact: Bool
@@ -418,7 +461,7 @@ private struct WindowCardView: View, Equatable {
 
     static func == (a: WindowCardView, b: WindowCardView) -> Bool {
         a.item.id == b.item.id && a.item.title == b.item.title && a.query == b.query && a.image === b.image
-            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isCurrent == b.isCurrent && a.compact == b.compact
+            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isMatch == b.isMatch && a.isCurrent == b.isCurrent && a.compact == b.compact
     }
 
     var body: some View {
@@ -435,7 +478,7 @@ private struct WindowCardView: View, Equatable {
                 Text(isDimmed ? AttributedString(item.title) : Highlight.title(item.title, query: query))
                     .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
                     .lineLimit(compact ? 1 : 2)
-                Text(item.appName)
+                Text(isDimmed ? AttributedString(item.appName) : Highlight.title(item.appName, query: query))
                     .font(.system(size: compact ? 10 : 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -444,9 +487,10 @@ private struct WindowCardView: View, Equatable {
             .frame(maxWidth: .infinity, minHeight: (compact ? FinderMetrics.compactTitleHeight : FinderMetrics.cardTitleHeight) - 4, alignment: .topLeading)
         }
         .padding(FinderMetrics.cardPadding)
-        .finderTile(cornerRadius: 22, isSelected: isSelected)
+        .finderTile(cornerRadius: 22, isSelected: isSelected, isMatch: isMatch)
         .contentShape(shape)
-        .opacity(isDimmed ? 0.32 : 1)
+        .saturation(isDimmed ? 0.15 : 1)
+        .opacity(isDimmed ? 0.3 : 1)
         .onContinuousHover { phase in
             if case .active = phase, !isDimmed { hover(item) }
         }
@@ -457,7 +501,7 @@ private struct WindowCardView: View, Equatable {
     }
 }
 
-/// One browser window: its tabs as small cards, `perRow` to a row.
+/// One browser window: a single soft block, its tabs as plain rows inside it (a row is lifted only when chosen).
 private struct TabGroupView: View {
     let group: DesktopOverview.Group
     let perRow: Int
@@ -465,35 +509,56 @@ private struct TabGroupView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        VStack(alignment: .leading, spacing: FinderMetrics.tabGap) {
-            // The window by its title first, as that is what tells one browser window from another.
-            HStack(spacing: 8) {
-                AppIconView(icon: group.icon)
-                Text(group.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                if let name = group.name {
-                    Text(name)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(FinderStyle.shadow.opacity(0.08)))
-                        .lineLimit(1)
+        let rows = perRow == 1
+        VStack(alignment: .leading, spacing: rows ? 3 : FinderMetrics.tabGap) {
+            // The window first: its picture, then its title over the browser and how many tabs, as that is what tells one
+            // browser window from another.
+            HStack(spacing: 11) {
+                // The place for the picture is kept before it arrives, so the title doesn't move when it does.
+                if context.showsPictures {
+                    PictureTile(image: context.groupPicture(group), icon: group.icon, tint: group.items.first.map { AppTint.color(for: $0) } ?? .accentColor, cornerRadius: 8)
+                        .frame(width: 72, height: 45)
+                        .shadow(color: FinderStyle.shadow.opacity(0.2), radius: 3, y: 2)
+                } else {
+                    AppIconView(icon: group.icon, size: 30).frame(width: 36, height: 45)
                 }
-                Spacer(minLength: 8)
-                Text([group.subtitle, String(localized: "\(group.items.count) tabs")].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(group.title).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
+                        if let name = group.name {
+                            Text(name)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(FinderStyle.shadow.opacity(0.08)))
+                                .lineLimit(1)
+                        }
+                    }
+                    HStack(spacing: 5) {
+                        if context.showsPictures { AppIconView(icon: group.icon, size: 14) }
+                        Text([group.subtitle, String(localized: "\(group.items.count) tabs")].compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
             }
-            .frame(height: FinderMetrics.tabGroupHeader - 6)
+            .padding(.horizontal, 4)
+            .padding(.top, 6)
+            .padding(.bottom, 4)
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: FinderMetrics.tabGap), count: perRow),
-                spacing: FinderMetrics.tabGap
+                columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: perRow),
+                spacing: rows ? 3 : 4
             ) {
-                ForEach(group.items) { item in
+                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                    let previous = index > 0 ? group.items[index - 1] : nil
                     TabCardView(
                         item: item, query: context.query, favicon: item.tab.flatMap { $0.isPrivate ? nil : context.favicons[$0.host] },
                         isDimmed: context.isDimmed(item), isSelected: context.selectedID == item.id,
+                        isMatch: context.isMatch(item), isGrid: !rows, isDuplicate: context.duplicates.contains(item.id),
+                        // A fine line between rows, except next to the chosen one, which is lifted off the block.
+                        showsSeparator: rows && previous != nil && !context.isMatch(item) && context.selectedID != item.id && context.selectedID != previous?.id,
                         hover: context.hover, tap: context.tap
                     )
                     .equatable()
@@ -501,7 +566,9 @@ private struct TabGroupView: View {
                 }
             }
         }
-        .padding(FinderMetrics.tabGroupPadding)
+        .padding(.horizontal, FinderMetrics.tabGroupPadding - 2)
+        .padding(.top, 2)
+        .padding(.bottom, FinderMetrics.tabGroupPadding - 2)
         .background(shape.fill(Color.white.opacity(FinderStyle.surface)))
         .overlay(shape.strokeBorder(Color.white.opacity(FinderStyle.edge), lineWidth: 1))
         .padding(.bottom, FinderMetrics.cardGap)
@@ -515,37 +582,83 @@ private struct TabCardView: View, Equatable {
     let favicon: NSImage?
     let isDimmed: Bool
     let isSelected: Bool
+    /// Listed by what was typed (or the chosen filter): lifted a little off the block, so it doesn't sink among the faded ones.
+    let isMatch: Bool
+    /// Several to a row (one desktop only): each is a small tile, as there are no rows to read along.
+    let isGrid: Bool
+    /// Another tab holds the same page.
+    let isDuplicate: Bool
+    let showsSeparator: Bool
     let hover: (WindowItem) -> Void
     let tap: (WindowItem) -> Void
 
     static func == (a: TabCardView, b: TabCardView) -> Bool {
         a.item.id == b.item.id && a.item.title == b.item.title && a.query == b.query && a.favicon === b.favicon
-            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected
+            && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isMatch == b.isMatch && a.isGrid == b.isGrid && a.isDuplicate == b.isDuplicate
+            && a.showsSeparator == b.showsSeparator && a.item.tab?.isActive == b.item.tab?.isActive
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         let tab = item.tab
+        let host = tab?.host.isEmpty == false ? tab?.host ?? "" : item.appName
         HStack(spacing: 10) {
             SiteTile(host: tab?.host ?? "", size: 32, isPrivate: tab?.isPrivate == true, image: favicon)
             VStack(alignment: .leading, spacing: 1) {
                 Text(isDimmed ? AttributedString(item.title) : Highlight.title(item.title, query: query))
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(2)
-                Text(tab?.host.isEmpty == false ? tab?.host ?? "" : item.appName)
+                Text(isDimmed ? AttributedString(host) : Highlight.title(host, query: query))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if tab?.isActive == true { Circle().fill(Color.accentColor).frame(width: 7, height: 7) }
+            if isDuplicate {
+                Image(systemName: "square.on.square")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 20)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(FinderStyle.shadow.opacity(0.07)))
+            }
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: FinderMetrics.tabHeight)
-        .finderTile(cornerRadius: 16, isSelected: isSelected)
+        .background {
+            if isSelected {
+                shape.fill(Color.white.opacity(0.96))
+                    .softShadow(cornerRadius: 13, blur: 10, y: 6, color: Color.accentColor.opacity(0.30))
+            } else if isMatch {
+                shape.fill(Color.white.opacity(0.85))
+                    .softShadow(cornerRadius: 13, blur: 6, y: 3, color: FinderStyle.shadow.opacity(0.14))
+            } else if isGrid {
+                shape.fill(Color.white.opacity(0.5))
+            }
+        }
+        .overlay {
+            if isSelected {
+                shape.strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
+            } else if isMatch {
+                shape.strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 1)
+            } else if isGrid {
+                shape.strokeBorder(Color.white.opacity(FinderStyle.edge), lineWidth: 1)
+            }
+        }
+        // The tab showing in its window: a thin bar at the edge.
+        .overlay(alignment: .leading) {
+            if tab?.isActive == true { Capsule().fill(Color.accentColor).frame(width: 3).padding(.vertical, 11) }
+        }
+        .overlay(alignment: .top) {
+            if showsSeparator {
+                Rectangle().fill(FinderStyle.shadow.opacity(0.10)).frame(height: 0.5).padding(.leading, 52).padding(.trailing, 10)
+            }
+        }
+        .zIndex(isSelected ? 1 : 0)
         .contentShape(shape)
-        .opacity(isDimmed ? 0.32 : 1)
+        // What isn't listed recedes: paler and almost grey, so the listed rows are the only ones with colour.
+        .saturation(isDimmed ? 0.15 : 1)
+        .opacity(isDimmed ? 0.3 : 1)
         .onContinuousHover { phase in
             if case .active = phase, !isDimmed { hover(item) }
         }
@@ -559,17 +672,34 @@ private struct TabCardView: View, Equatable {
 /// What the chosen window or tab is, in full: always visible, so no popup is needed to read a long name.
 struct SelectionInfoBar: View {
     let item: WindowItem
+    /// The window's picture (for a tab, its browser window's); shown in place of the icon when pictures are on.
+    var picture: NSImage? = nil
+    var showsPicture = false
+    var favicon: NSImage? = nil
 
     var body: some View {
-        HStack(spacing: 11) {
-            Group {
-                if let icon = item.icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
-                } else {
-                    Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary)
+        HStack(spacing: 13) {
+            if showsPicture {
+                PictureTile(image: picture, icon: item.icon, tint: AppTint.color(for: item), cornerRadius: 9)
+                    .frame(width: 76, height: 48)
+                    .shadow(color: FinderStyle.shadow.opacity(0.22), radius: 3, y: 2)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let tab = item.tab {
+                            SiteTile(host: tab.host, size: 22, isPrivate: tab.isPrivate, image: favicon)
+                                .overlay(RoundedRectangle(cornerRadius: 22 * 0.29, style: .continuous).strokeBorder(Color.white, lineWidth: 1.5))
+                                .offset(x: 6, y: 6)
+                        }
+                    }
+            } else {
+                Group {
+                    if let icon = item.icon {
+                        Image(nsImage: icon).resizable().interpolation(.high)
+                    } else {
+                        Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary)
+                    }
                 }
+                .frame(width: 30, height: 30)
             }
-            .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -590,6 +720,7 @@ struct SelectionInfoBar: View {
 
 struct AppIconView: View {
     let icon: NSImage?
+    var size: CGFloat = 16
 
     var body: some View {
         Group {
@@ -599,7 +730,7 @@ struct AppIconView: View {
                 Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary)
             }
         }
-        .frame(width: 16, height: 16)
+        .frame(width: size, height: size)
     }
 }
 

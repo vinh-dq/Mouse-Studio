@@ -570,3 +570,202 @@ struct FinderHeightTests {
         #expect(model.contentHeight == windows)
     }
 }
+
+@Suite("Finder filter row")
+@MainActor
+struct FinderFilterRowTests {
+    private func model(mode: FinderMode = .windows, recentURLs: [String] = []) -> FinderModel {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.recentTabURLs = recentURLs
+        let windows = [
+            window("w1", "Safari", "Start"), window("w2", "Xcode", "AppModel"), window("w3", "Safari", "Docs"),
+            window("w4", "Mail", "Inbox"), window("w5", "Xcode", "Tests"), window("w6", "Xcode", "Notes"),
+        ]
+        let tabs = [
+            tab("a", "Zed", "https://zeta.example/one", index: 1),
+            tab("b", "Pull requests", "https://github.com/a/pulls", index: 2, active: true),
+            tab("c", "Issue", "https://github.com/a/issues/1", index: 3),
+            tab("d", "Pull requests", "https://github.com/a/pulls#files", window: 2, index: 1),
+            tab("e", "Alpha", "https://alpha.example/", window: 2, index: 2),
+            tab("f", "Beta", "https://beta.example/", window: 2, index: 3),
+        ]
+        model.begin(items: windows, releaseKey: nil, showsPictures: false, mode: mode, tabs: tabs)
+        return model
+    }
+
+    @Test func windowChipsFollowTheOrderTheAppsWereUsedIn() {
+        // Not by how many windows an app has: Xcode has most but was not the one used first.
+        #expect(model().chips.map(\.label) == ["Safari", "Xcode", "Mail"])
+        #expect(model().chips.map(\.count) == [2, 3, 1])
+    }
+
+    @Test func tabChipsPutTheBusiestSitesFirstThenGoByName() {
+        #expect(model(mode: .tabs).chips.map(\.key) == ["github.com", "alpha.example", "beta.example", "zeta.example"])
+        #expect(model(mode: .tabs).chips.first?.count == 3)
+    }
+
+    @Test func aChipListsOnlyItsOwnItemsAndLetsGoWhenChosenAgain() {
+        let model = model()
+        model.toggleChip("Xcode")
+        #expect(model.isFiltering)
+        #expect(Set(model.results.map(\.id)) == ["w2", "w5", "w6"])
+        #expect(model.selection == 0)
+        model.type("tests")
+        #expect(model.results.map(\.id) == ["w5"])
+        model.toggleChip("Xcode")
+        #expect(model.chip == nil)
+        #expect(model.results.map(\.id) == ["w5"])
+    }
+
+    @Test func aChipIsDroppedWhenTheModeChanges() {
+        let model = model()
+        model.toggleChip("Xcode")
+        model.setMode(.tabs)
+        #expect(model.chip == nil)
+        #expect(model.results.count == 6)
+    }
+
+    @Test func tabsOfTheSamePageAreMarkedAsRepeats() {
+        // The address after "#" doesn't make it another page.
+        #expect(model(mode: .tabs).duplicates == ["b", "d"])
+    }
+
+    @Test func recentWindowsAreTheOnesAfterTheCurrentOne() {
+        #expect(model().recents.map(\.id) == ["w2", "w3", "w4", "w5"])
+    }
+
+    @Test func recentTabsAreTheOnesPickedBeforeLatestFirst() {
+        let recent = model(mode: .tabs, recentURLs: ["https://alpha.example/", "https://gone.example/", "https://zeta.example/one"]).recents
+        #expect(recent.map(\.id) == ["e", "a"])
+        #expect(model(mode: .tabs).recents.isEmpty)
+    }
+}
+
+@Suite("Finder filter row room")
+@MainActor
+struct FinderFilterRowRoomTests {
+    @Test func theRowKeepsItsPlaceWhileTheOtherListLoadsAfterASwitch() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.begin(items: [window("w1", "Safari", "Start"), window("w2", "Xcode", "Docs")], releaseKey: nil, showsPictures: false)
+        #expect(model.showsFilterRow)
+        let height = model.contentHeight
+        // The tabs are not here yet.
+        model.setLoading(.tabs, true)
+        model.setMode(.tabs)
+        #expect(model.items.isEmpty)
+        #expect(model.showsFilterRow)
+        #expect(model.contentHeight == height)
+        model.replace(tabs: [tab("a", "Alpha", "https://a.example/")], notices: [])
+        #expect(model.showsFilterRow)
+        #expect(model.contentHeight == height)
+    }
+
+    @Test func noRowWhenThereIsNothingAtAll() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.begin(items: [], releaseKey: nil, showsPictures: false)
+        #expect(!model.showsFilterRow)
+    }
+}
+
+@Suite("Finder filter row, review fixes")
+@MainActor
+struct FinderFilterRowFixTests {
+    private func windows() -> FinderModel {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.begin(items: [
+            window("w1", "Safari", "Start"), window("w2", "Xcode", "AppModel"), window("w3", "Safari", "Docs"),
+            window("w4", "Xcode", "Tests"), window("w5", "Xcode", "Notes"),
+        ], releaseKey: nil, showsPictures: false)
+        return model
+    }
+
+    @Test func aChipAloneDoesNotSelectTheWindowYouAreOn() {
+        let model = windows()
+        model.toggleChip("Safari")
+        // w1 is the window you came from; the other Safari window is the one to go to.
+        #expect(model.results.map(\.id) == ["w1", "w3"])
+        #expect(model.selected?.id == "w3")
+    }
+
+    @Test func aChipKeepsTheSelectionWhenItStillHasIt() {
+        let model = windows()
+        model.select("w5")
+        model.toggleChip("Xcode")
+        #expect(model.selected?.id == "w5")
+        model.toggleChip("Xcode")
+        #expect(model.selected?.id == "w5")
+    }
+
+    @Test func clearingWithNothingTypedLetsGoOfTheChip() {
+        let model = windows()
+        model.toggleChip("Xcode")
+        model.type("no")
+        model.clearQuery()
+        #expect(model.query.isEmpty)
+        #expect(model.chip == "Xcode")
+        model.clearQuery()
+        #expect(model.chip == nil)
+    }
+
+    @Test func openingAgainStartsWithoutTheSizeAnEarlierSwitchFroze() {
+        let model = windows()
+        model.setLoading(.tabs, true)
+        model.setMode(.tabs)
+        #expect(model.showsFilterRow)
+        model.begin(items: [], releaseKey: nil, showsPictures: false)
+        #expect(!model.showsFilterRow)
+        #expect(model.animatesResize)
+    }
+
+    @Test func onlyWebPagesGetChipsAndCountAsRepeats() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        let tabs = [
+            tab("a", "Blank", "about:blank"), tab("b", "Blank", "about:blank", index: 2),
+            tab("c", "Notes", "file:///Users/me/notes.txt", index: 3),
+            tab("d", "Site", "https://site.example/", index: 4), tab("e", "Site", "https://site.example", index: 5),
+        ]
+        model.begin(items: [], releaseKey: nil, showsPictures: false, mode: .tabs, tabs: tabs)
+        #expect(model.chips.map(\.key) == ["site.example"])
+        // A trailing slash doesn't make another page.
+        #expect(model.duplicates == ["d", "e"])
+    }
+
+    @Test func theRecentTabsLeaveOutThePageYouAreMostLikelyOn() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.recentTabURLs = ["https://b.example/", "https://a.example/"]
+        let tabs = [
+            tab("a", "Alpha", "https://a.example/", index: 1),
+            tab("b", "Bravo", "https://b.example/", index: 2, active: true),
+        ]
+        model.begin(items: [], releaseKey: nil, showsPictures: false, mode: .tabs, tabs: tabs)
+        #expect(model.recents.map(\.id) == ["a"])
+    }
+}
+
+@Suite("Browser window for tabs")
+struct BrowserWindowForTabsTests {
+    private func browserWindow(_ id: String, _ title: String) -> WindowItem { window(id, "Google Chrome", title) }
+
+    @Test func aWindowIsGivenToTabsOnlyWhenNoOtherWindowCouldBeIt() {
+        let windows = [browserWindow("w1", "Inbox - Mail"), browserWindow("w2", "Docs - Notes")]
+        let alone = tab("t1", "Inbox", "https://m.example/", window: 1, windows: 2, active: true)
+        let result = DesktopOverview.attach(tabs: [alone], to: windows)
+        #expect(result[0].hostWindowID == "w1")
+    }
+
+    @Test func twoWindowsWithTheSameTitleGetNoPicture() {
+        let windows = [browserWindow("w1", "New Tab"), browserWindow("w2", "New Tab")]
+        let tabs = [
+            tab("t1", "New Tab", "https://a.example/", window: 1, windows: 2, active: true),
+            tab("t2", "New Tab", "https://b.example/", window: 2, windows: 2, active: true),
+        ]
+        let result = DesktopOverview.attach(tabs: tabs, to: windows)
+        #expect(result.allSatisfy { $0.hostWindowID == nil })
+    }
+}

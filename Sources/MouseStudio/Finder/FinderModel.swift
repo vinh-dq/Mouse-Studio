@@ -10,14 +10,16 @@ enum FinderMetrics {
     static let panelWidth: CGFloat = 1360
     /// The search pill with its room around it, and the footer pill (the chosen window and the keys) with its.
     static let searchHeight: CGFloat = 82
-    static let footerHeight: CGFloat = 76
+    static let footerHeight: CGFloat = 84
+    /// The row of recent windows and filter chips under the search line.
+    static let filterHeight: CGFloat = 56
     static let noticeHeight: CGFloat = 36
     static let emptyHeight: CGFloat = 170
     static let cornerRadius: CGFloat = 36
     /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
     static let minBody: CGFloat = 250
     /// How tall the scrolling body is, on a screen with room; the list is this tall however few windows or tabs it holds.
-    static let bodyHeight: CGFloat = 640
+    static let bodyHeight: CGFloat = 600
 
     static let bodyPadding: CGFloat = 20
     static let cardGap: CGFloat = 12
@@ -57,6 +59,16 @@ enum FinderMetrics {
     }
 }
 
+/// A choice in the filter row: every window of one app, or every tab of one site.
+struct FilterChip: Identifiable {
+    let key: String
+    let label: String
+    let count: Int
+    /// The app's icon (windows); a site's logo is looked up by its name.
+    let icon: NSImage?
+    var id: String { key }
+}
+
 /// What the finder looks through: the open windows, or the tabs of the browsers.
 enum FinderMode: Sendable {
     case windows, tabs
@@ -92,11 +104,27 @@ final class FinderModel: ObservableObject {
     @Published private(set) var favicons: [String: NSImage] = [:]
     /// The desktops, each with its apps and windows (or its browser windows and tabs).
     @Published private(set) var overview = DesktopOverview()
+    /// The chosen filter chip (an app or a site); what it doesn't list is faded, as with typed text.
+    @Published private(set) var chip: String?
+    @Published private(set) var chips: [FilterChip] = []
+    /// The windows (or tabs) used last, apart from the one you came from, to go back to.
+    @Published private(set) var recents: [WindowItem] = []
+    /// Tabs whose page is open in another tab too.
+    @Published private(set) var duplicates: Set<String> = []
+    /// For each tab, the window it is in (ids as in the windows list), whose picture stands for it.
+    private(set) var hostWindow: [String: String] = [:]
+    /// Pages picked in the tabs list since Mouse Studio started, latest first (kept in memory only).
+    var recentTabURLs: [String] = []
 
     /// The list being searched.
     var items: [WindowItem] { mode == .windows ? windowItems : tabItems }
     var isLoading: Bool { loading.contains(mode) }
     var hasTypedText: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Whether the row of recent windows and chips takes its place under the search line. It keeps its place (empty) while the
+    /// other list is still loading after a switch, so the popup, which keeps its size then, doesn't shift when the list arrives.
+    var showsFilterRow: Bool { !items.isEmpty || lockedHeight != nil }
+    /// Typed text or a chip narrows the list; the rest fades.
+    var isFiltering: Bool { hasTypedText || chip != nil }
     /// Windows per row.
     /// Cards to a row of one desktop: a single list uses the whole width; with desktops side by side each is narrower.
     var columns: Int { overview.isFlat ? cardSize.columns : cardSize.desktopColumns }
@@ -150,6 +178,9 @@ final class FinderModel: ObservableObject {
         bodyBudget: CGFloat = 520,
         availableWidth: CGFloat = FinderMetrics.panelWidth + 2 * FinderMetrics.inset
     ) {
+        // A new opening starts clean: the size a switch froze last time is not carried over.
+        lockedHeight = nil
+        animatesResize = true
         self.tabsEnabled = tabsEnabled
         self.cardSize = cardSize
         self.bodyBudget = bodyBudget
@@ -159,6 +190,7 @@ final class FinderModel: ObservableObject {
         tabItems = tabs
         tabNotices = []
         loading = []
+        chip = nil
         fold(items + tabs)
         rebuildOverview()
         self.releaseKey = releaseKey
@@ -178,6 +210,11 @@ final class FinderModel: ObservableObject {
         loading = []
         folded = [:]
         overview = DesktopOverview()
+        chip = nil
+        chips = []
+        recents = []
+        duplicates = []
+        hostWindow = [:]
         grid = []
         mode = .windows
         animatesResize = true
@@ -242,6 +279,7 @@ final class FinderModel: ObservableObject {
             }
         }
         interacted = true
+        chip = nil
         rebuildOverview()
         refilter(keeping: nil)
     }
@@ -273,8 +311,20 @@ final class FinderModel: ObservableObject {
         refilter(keeping: nil)
     }
 
+    /// A click on a chip: only that app's windows (or that site's tabs) stay lit; again to let go.
+    func toggleChip(_ key: String) {
+        let keep = selected?.id
+        chip = chip == key ? nil : key
+        interacted = true
+        refilter(keeping: keep)
+    }
+
+    /// ⌘⌫: clears the typed text; with nothing typed, lets go of the chosen chip.
     func clearQuery() {
-        guard !query.isEmpty else { return }
+        guard !query.isEmpty else {
+            if let chip { toggleChip(chip) }
+            return
+        }
         query = ""
         refilter(keeping: nil)
     }
@@ -366,6 +416,19 @@ final class FinderModel: ObservableObject {
         thumbnails[id] = image
     }
 
+    /// The picture of a window; for a tab, the picture of the browser window it is in.
+    func picture(for item: WindowItem) -> NSImage? {
+        if item.tab != nil { return hostWindow[item.id].flatMap { thumbnails[$0] } }
+        return thumbnails[item.id]
+    }
+
+    /// The browser windows that hold the tabs, in the order their tabs are drawn: for taking their pictures.
+    var browserWindowsInViewOrder: [WindowItem] {
+        let byID = Dictionary(windowItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        return itemsInViewOrder.compactMap { hostWindow[$0.id] }.filter { seen.insert($0).inserted }.compactMap { byID[$0] }
+    }
+
     // MARK: Private
 
     func select(_ id: String) {
@@ -385,10 +448,74 @@ final class FinderModel: ObservableObject {
     private func rebuildOverview() {
         let started = Date()
         let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
-        overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode)
+        overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode, windows: windowItems)
+        hostWindow = [:]
+        for column in overview.allColumns {
+            for group in column.groups {
+                for item in group.items { if let host = item.hostWindowID { hostWindow[item.id] = host } }
+            }
+        }
+        rebuildFilters()
         grid = Self.grid(of: overview, mode: mode, perRow: columns, tabsPerRow: tabColumns)
         let took = Date().timeIntervalSince(started) * 1000
         if took > 8 { FinderLog.shared.note(String(format: "desktop overview built in %.0f ms", took)) }
+    }
+
+    /// The chips (an app's windows, a site's tabs), the recent ones, and the tabs that repeat another.
+    private func rebuildFilters() {
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        var first: [String: WindowItem] = [:]
+        for item in items {
+            let key = Self.chipKey(item)
+            guard !key.isEmpty else { continue }
+            if counts[key] == nil { order.append(key); first[key] = item }
+            counts[key, default: 0] += 1
+        }
+        // Windows: the apps in the order they were used (the list is already so), the way a task switcher goes. Tabs: the sites
+        // with most tabs first (to clear or find them), the others by name, so the order doesn't shuffle from one opening to the next.
+        let sorted = mode == .windows ? Array(order.enumerated()) : order.enumerated().sorted {
+            counts[$0.element]! != counts[$1.element]!
+                ? counts[$0.element]! > counts[$1.element]!
+                : $0.element.localizedStandardCompare($1.element) == .orderedAscending
+        }.map { $0 }
+        chips = sorted
+            .map { entry in
+                let item = first[entry.element]!
+                return FilterChip(key: entry.element, label: mode == .tabs ? entry.element : item.appName, count: counts[entry.element]!, icon: item.icon)
+            }
+        if let chip, counts[chip] == nil { self.chip = nil }
+
+        if mode == .windows {
+            // The first window is the one you came from; the ones after it were used before it.
+            recents = Array(windowItems.dropFirst().prefix(4))
+        } else {
+            // The page picked last is most likely the one you are on (when it still shows in its window): leave it out, as the
+            // windows leave out the one you came from.
+            var urls = recentTabURLs
+            if let latest = urls.first, tabItems.first(where: { $0.tab?.url == latest })?.tab?.isActive == true { urls.removeFirst() }
+            recents = Array(urls.compactMap { url in tabItems.first { $0.tab?.url == url } }.prefix(4))
+        }
+
+        var byPage: [String: [String]] = [:]
+        for item in tabItems {
+            guard let tab = item.tab, Self.isWebPage(tab) else { continue }
+            let page = tab.url.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? tab.url
+            byPage[page.hasSuffix("/") ? String(page.dropLast()) : page, default: []].append(item.id)
+        }
+        duplicates = Set(byPage.values.filter { $0.count > 1 }.flatMap { $0 })
+    }
+
+    /// What a chip stands for: the site of a tab, the app of a window.
+    static func chipKey(_ item: WindowItem) -> String {
+        if let tab = item.tab { return isWebPage(tab) ? tab.host : "" }
+        return item.bundleID ?? item.appName
+    }
+
+    /// A page with a site, not a local file or the browser's own pages (`about:blank`), which have no site to filter by.
+    private static func isWebPage(_ tab: BrowserTab) -> Bool {
+        guard let url = URL(string: tab.url), let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && url.host != nil
     }
 
     /// The rows as they are drawn, for each desktop: windows in cards `perRow` to a row, tabs `tabsPerRow` to a row for
@@ -432,6 +559,7 @@ final class FinderModel: ObservableObject {
             folded: { table[$0.id] ?? FoldedWindow($0) },
             boost: { booster?($0) ?? boost?(typed, $0) ?? 0 }
         )
+        if let chip { results = results.filter { Self.chipKey($0) == chip } }
         if let id, let index = results.firstIndex(where: { $0.id == id }) {
             selection = index
         } else if let nearIndex {
@@ -443,7 +571,13 @@ final class FinderModel: ObservableObject {
     }
 
     private func defaultSelection() -> Int {
-        guard !hasTypedText else { return 0 }
+        if isFiltering {
+            // With only a chip on, not the window you are on: choosing it would switch to where you already are.
+            if !hasTypedText, mode == .windows, let current = windowItems.first?.id {
+                return results.firstIndex { $0.id != current } ?? 0
+            }
+            return 0
+        }
         if mode == .tabs {
             // Where you are now, so the arrows start from it.
             return results.firstIndex { $0.tab?.isActive == true } ?? 0
@@ -456,6 +590,7 @@ final class FinderModel: ObservableObject {
     private func updateHeight() {
         if let lockedHeight { contentHeight = lockedHeight; return }
         var chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight
+        if !items.isEmpty { chrome += FinderMetrics.filterHeight }
         if mode == .tabs, !tabNotices.isEmpty { chrome += FinderMetrics.noticeHeight }
         if items.isEmpty {
             contentHeight = chrome + FinderMetrics.emptyHeight
