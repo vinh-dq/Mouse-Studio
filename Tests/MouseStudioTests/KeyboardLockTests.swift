@@ -299,3 +299,94 @@ struct KeyboardLockRepeatTests {
         #expect(!afterRelease)
     }
 }
+
+@Suite("Keyboard lock: modifiers held on the Mac's keyboard")
+struct KeyboardLockModifierTests {
+    private let shift = CGEventFlags.maskShift.rawValue
+    private let command = CGEventFlags.maskCommand.rawValue
+    private let control = CGEventFlags.maskControl.rawValue
+    private let option = CGEventFlags.maskAlternate.rawValue
+    private let fn = CGEventFlags.maskSecondaryFn.rawValue
+    private let leftShiftBit: UInt64 = 0x0002
+    private let rightShiftBit: UInt64 = 0x0004
+
+    @Test func aShiftClickLosesTheShiftHeldOnTheMac() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        #expect(d.strippedFlags(shift | leftShiftBit) == 0)
+    }
+
+    @Test func everyModifierIsStripped() {
+        let held: [(UInt32, UInt32, UInt64)] = [
+            (0x07, 0xE0, control), (0x07, 0xE4, control), (0x07, 0xE1, shift), (0x07, 0xE5, shift), (0x07, 0xE2, option),
+            (0x07, 0xE6, option), (0x07, 0xE3, command), (0x07, 0xE7, command), (0x00FF, 0x03, fn), (0xFF01, 0x03, fn),
+        ]
+        for (page, usage, flag) in held {
+            var d = KeyboardLockDecider()
+            d.noteModifier(page: page, usage: usage, isBuiltIn: true, isDown: true)
+            #expect(d.strippedFlags(flag) == 0, "usage \(usage)")
+        }
+    }
+
+    @Test func theOtherKeyboardsModifiersStay() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE3, isBuiltIn: false, isDown: true)
+        #expect(d.strippedFlags(shift | command) == command)
+    }
+
+    @Test func shiftHeldOnBothKeyboardsStays() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE5, isBuiltIn: false, isDown: true)
+        #expect(d.strippedFlags(shift | leftShiftBit | rightShiftBit) == shift | rightShiftBit)
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: false, isDown: true)
+        #expect(d.strippedFlags(shift | leftShiftBit) == shift | leftShiftBit)
+    }
+
+    @Test func lettingGoStopsTheStripping() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: false)
+        #expect(d.strippedFlags(shift) == shift)
+    }
+
+    @Test func aNewLockOrAGoneKeyboardForgetsWhatWasHeld() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE5, isBuiltIn: false, isDown: true)
+        d.forgetExternalHeld()
+        #expect(d.strippedFlags(shift) == 0)
+        d.resetHeld()
+        #expect(d.strippedFlags(shift) == shift)
+    }
+
+    @Test func aPressTheHardwarePlacedOnTheMacIsBlockedEvenWhenTheSystemAlreadyShowsIt() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        let blocked = d.shouldBlockModifierChange(keyboardType: 91, keyCode: 56, newFlags: shift, currentFlags: shift, at: 1)
+        #expect(blocked)
+    }
+
+    @Test func theReleaseStillPasses() {
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: false)
+        let blocked = d.shouldBlockModifierChange(keyboardType: 91, keyCode: 56, newFlags: 0, currentFlags: shift, at: 1)
+        #expect(!blocked)
+    }
+}
+
+@Suite("Keyboard lock: the same modifier on both keyboards")
+struct KeyboardLockSharedModifierTests {
+    @Test func theOtherKeyboardsReleaseGetsThroughWhileTheMacStillHoldsTheKey() {
+        let shift = CGEventFlags.maskShift.rawValue
+        var d = KeyboardLockDecider()
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: true, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: false, isDown: true)
+        d.noteModifier(page: 0x07, usage: 0xE1, isBuiltIn: false, isDown: false)
+        let blocked = d.shouldBlockModifierChange(keyboardType: 46, keyCode: 56, newFlags: shift, currentFlags: shift, at: 1)
+        #expect(!blocked)
+        #expect(d.strippedFlags(shift) == 0)
+    }
+}

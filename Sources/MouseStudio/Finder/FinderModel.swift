@@ -7,7 +7,7 @@ enum FinderMetrics {
     static let shadowRadius: CGFloat = 30
     static let shadowOffset: CGFloat = 16
     static let inset: CGFloat = ceil(shadowRadius * 2.5 + shadowOffset)
-    static let panelWidth: CGFloat = 1360
+    static let panelWidth: CGFloat = 1600
     /// The search pill with its room around it, and the footer pill (the chosen window and the keys) with its.
     static let searchHeight: CGFloat = 82
     static let footerHeight: CGFloat = 84
@@ -19,7 +19,7 @@ enum FinderMetrics {
     /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
     static let minBody: CGFloat = 250
     /// How tall the scrolling body is, on a screen with room; the list is this tall however few windows or tabs it holds.
-    static let bodyHeight: CGFloat = 600
+    static let bodyHeight: CGFloat = 780
 
     static let bodyPadding: CGFloat = 20
     static let cardGap: CGFloat = 12
@@ -28,7 +28,7 @@ enum FinderMetrics {
     static let cardTitleHeight: CGFloat = 52
     /// With desktops side by side the cards are narrow: smaller type and three lines, so more of a long title shows.
     static let compactTitleHeight: CGFloat = 36
-    static let sectionHeader: CGFloat = 48
+    static let sectionHeader: CGFloat = 42
     static let displayLabel: CGFloat = 28
     static let sectionGap: CGFloat = 8
 
@@ -55,7 +55,7 @@ enum FinderMetrics {
     /// A picture 16 : 10 with the name under it.
     static func cardHeight(width: CGFloat, perRow: Int, compact: Bool = false) -> CGFloat {
         let inner = cardWidth(width: width, perRow: perRow) - 2 * cardPadding
-        return 2 * cardPadding + inner * 0.625 + (compact ? compactTitleHeight : cardTitleHeight)
+        return 2 * cardPadding + inner * (compact ? 0.5556 : 0.625) + (compact ? compactTitleHeight : cardTitleHeight)
     }
 }
 

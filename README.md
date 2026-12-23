@@ -274,6 +274,7 @@ A fresh install starts with this setup (you can change everything):
 - Modifier keys must match exactly; with no matching gesture the mouse is not touched.
 - If macOS switches the event tap off, or after the Mac wakes up, state is reset and rebuilt.
 - Script gestures are never switched on by an import, and switching one on asks for confirmation. A script is stopped after 30 seconds.
+- While locked, Shift, ⌘, ⌥, ⌃ and Fn held on the Mac's keyboard are also removed from clicks, scrolls and the other keyboard's typing, and its Caps Lock is put back.
 - The keyboard lock only drops key presses of the Mac's own keyboard; nothing typed is stored or sent. A key release always passes, so no key or modifier can stay stuck.
 - Letting go of Drag Scroll after a flick keeps the content gliding; touching the mouse again stops it.
 
