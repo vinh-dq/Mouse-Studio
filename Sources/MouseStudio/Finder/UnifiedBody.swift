@@ -86,7 +86,8 @@ struct UnifiedBody: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     // Room under the trays for their shadows, which the sideways scrolling would cut off.
                     .padding(.top, 6)
-                    .padding(.bottom, 40)
+                    // (More room only when the page dots sit there.)
+                    .padding(.bottom, !model.overview.isFlat && desktops.count > FinderMetrics.visibleDesktops ? 46 : 16)
                 }
                 .scrollPosition(id: $scrolled, anchor: .leading)
                 // Each desktop is a stop, as if magnetic: even a light swipe moves to the next one, a hard one goes
@@ -102,9 +103,10 @@ struct UnifiedBody: View {
                 }
                 .overlay(alignment: .bottom) {
                     if !model.overview.isFlat, desktops.count > FinderMetrics.visibleDesktops {
-                        PageDots(count: desktops.count - FinderMetrics.visibleDesktops + 1, current: firstInView)
-                            .padding(.bottom, 12)
-                            .allowsHitTesting(false)
+                        PageDots(titles: desktops.dropLast(FinderMetrics.visibleDesktops - 1).map(\.title), current: firstInView) { index in
+                            go(to: index, in: desktops)
+                        }
+                        .padding(.bottom, 9)
                     }
                 }
                 .onChange(of: scrolled) { _, id in
@@ -153,6 +155,14 @@ struct UnifiedBody: View {
     }
 
     /// Moves one desktop to the left or right.
+    /// A page dot was clicked: the desktop it stands for comes to the left edge.
+    private func go(to index: Int, in desktops: [DesktopOverview.Column]) {
+        let target = min(max(0, index), max(0, desktops.count - FinderMetrics.visibleDesktops))
+        guard target != firstInView else { return }
+        firstInView = target
+        withAnimation(.snappy(duration: 0.3)) { scrolled = desktops[target].id }
+    }
+
     private func step(_ direction: Int, in desktops: [DesktopOverview.Column]) {
         guard canStep(direction, desktops) else { return }
         firstInView += direction
@@ -276,19 +286,35 @@ private struct EdgeHint: View {
 }
 
 /// Where the three desktops in view stand among all of them.
+/// One dot for each place the row of desktops can rest at. Each is a button: it brings that desktop to the left edge.
 private struct PageDots: View {
-    let count: Int
+    let titles: [String]
     let current: Int
+    let select: (Int) -> Void
+    @LocalState private var hovered: Int?
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<count, id: \.self) { index in
+        HStack(spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                let isCurrent = index == current
                 Capsule()
-                    .fill(FinderStyle.shadow.opacity(index == current ? 0.55 : 0.2))
-                    .frame(width: index == current ? 20 : 6, height: 6)
+                    .fill(FinderStyle.shadow.opacity(isCurrent ? 0.6 : (hovered == index ? 0.5 : 0.22)))
+                    .frame(width: isCurrent ? 22 : (hovered == index ? 9 : 7), height: hovered == index ? 8 : 7)
+                    // A bigger place to hit than the dot itself.
+                    .frame(width: isCurrent ? 34 : 24, height: 22)
+                    .contentShape(Rectangle())
+                    .onHover { inside in hovered = inside ? index : (hovered == index ? nil : hovered) }
+                    .onTapGesture { select(index) }
+                    .help(title)
+                    .accessibilityElement()
+                    .accessibilityLabel(title)
+                    .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .animation(.snappy(duration: 0.25), value: current)
+        .padding(.horizontal, 6)
+        .background(Capsule().fill(Color.white.opacity(0.35)))
+        .animation(.snappy(duration: 0.2), value: current)
+        .animation(.easeOut(duration: 0.12), value: hovered)
     }
 }
 
@@ -344,14 +370,23 @@ private struct DesktopSection: View {
         }
         .background {
             if !isFlat {
-                // A soft white tray; the desktop you are on is a pale yellow one with a yellow edge.
-                shape.fill(column.isHere ? Color(red: 1, green: 0.91, blue: 0.59).opacity(0.42) : Color.white.opacity(FinderStyle.surface))
-                    .softShadow(cornerRadius: 28, blur: 14, y: 9, color: column.isHere ? Color.orange.opacity(0.30) : FinderStyle.shadow.opacity(0.16))
+                // A soft glass tray; the desktop you are on has a warm amber wash that fades downwards, with an amber rim.
+                if column.isHere {
+                    shape.fill(LinearGradient(colors: [Color(red: 1, green: 0.88, blue: 0.5).opacity(0.5), Color(red: 1, green: 0.93, blue: 0.7).opacity(0.2)], startPoint: .top, endPoint: .bottom))
+                        .softShadow(cornerRadius: 28, blur: 16, y: 9, color: Color.orange.opacity(0.22))
+                } else {
+                    shape.fill(LinearGradient(colors: [Color.white.opacity(FinderStyle.surface + 0.1), Color.white.opacity(FinderStyle.surface - 0.06)], startPoint: .top, endPoint: .bottom))
+                        .softShadow(cornerRadius: 28, blur: 14, y: 9, color: FinderStyle.shadow.opacity(0.14))
+                }
             }
         }
         .overlay {
             if !isFlat {
-                shape.strokeBorder(column.isHere ? Color(nsColor: .systemYellow).opacity(0.95) : Color.white.opacity(FinderStyle.edge), lineWidth: column.isHere ? 1.75 : 1)
+                if column.isHere {
+                    shape.strokeBorder(LinearGradient(colors: [Color(nsColor: .systemYellow).opacity(0.95), Color(nsColor: .systemOrange).opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+                } else {
+                    shape.strokeBorder(FinderStyle.rim(), lineWidth: 1)
+                }
             }
         }
     }
@@ -410,7 +445,7 @@ private struct DesktopSection: View {
                     .foregroundStyle(listed > 0 ? Color.white : Color.secondary)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(listed > 0 ? Color.accentColor : FinderStyle.shadow.opacity(0.08)))
+                    .background(Capsule().fill(listed > 0 ? AnyShapeStyle(FinderStyle.accentFill) : AnyShapeStyle(FinderStyle.shadow.opacity(0.08))))
                     .lineLimit(1)
             } else {
                 Text(countText(listed: listed))
@@ -468,7 +503,7 @@ private struct WindowCardView: View, Equatable {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         VStack(alignment: .leading, spacing: 7) {
             Thumbnail(item: item, image: image, showsPicture: showsPicture)
-                .aspectRatio(1.6, contentMode: .fit)
+                .aspectRatio(compact ? 1.8 : 1.6, contentMode: .fit)
                 .overlay {
                     if isCurrent {
                         RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color(nsColor: .systemYellow), lineWidth: 2.5)

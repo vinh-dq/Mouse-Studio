@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import ScriptingBridge
 
 /// The browsers whose tabs can be listed, and how each one is asked.
 enum BrowserFamily: Sendable {
@@ -99,46 +100,58 @@ enum BrowserTabs {
 
     // MARK: Listing
 
-    static func snapshot(appOrder: [pid_t]) async -> TabSnapshot {
+    /// `ask: false` is for reading ahead in the background: a browser macOS has not been asked about yet is skipped,
+    /// so no permission question shows up before the user has asked for the tabs.
+    static func snapshot(appOrder: [pid_t], ask: Bool = true) async -> TabSnapshot {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: collect(appOrder: appOrder)) }
+            queue.async { continuation.resume(returning: collect(appOrder: appOrder, ask: ask)) }
         }
     }
 
-    private static func collect(appOrder: [pid_t]) -> TabSnapshot {
+    private struct Listed {
+        var items: [WindowItem] = []
+        var notice: TabNotice?
+    }
+
+    private static func collect(appOrder: [pid_t], ask: Bool) -> TabSnapshot {
         let rank = Dictionary(appOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let apps = NSWorkspace.shared.runningApplications
             .filter { !$0.isTerminated && BrowserFamily.of(bundleID: $0.bundleIdentifier) != nil }
             .sorted { (rank[$0.processIdentifier] ?? Int.max) < (rank[$1.processIdentifier] ?? Int.max) }
+        // One browser after another: asking several at once was measured three times slower, not faster.
+        let results = apps.map { list($0, ask: ask) }
         var snapshot = TabSnapshot()
-        for app in apps {
-            guard let bundleID = app.bundleIdentifier, let family = BrowserFamily.of(bundleID: bundleID) else { continue }
-            let name = app.localizedName ?? bundleID
-            switch Automation.status(of: bundleID, ask: true) {
-            case .denied:
-                snapshot.notices.append(.needsAccess(name))
-                continue
-            case .notRunning:
-                continue
-            case .allowed, .unknown:
-                break
-            }
-            let started = Date()
-            switch run(listScript(family: family, bundleID: bundleID)) {
-            case .success(let text):
-                let windows = parse(text)
-                snapshot.items += items(from: windows, app: app, family: family, name: name)
-                FinderLog.shared.note(String(format: "tabs of %@: %d windows in %.0f ms", name, windows.count, Date().timeIntervalSince(started) * 1000))
-            case .failure(let error):
-                FinderLog.shared.note("tabs of \(name): error \(error.code)")
-                snapshot.notices.append(error.code == Automation.deniedCode ? .needsAccess(name) : .notResponding(name))
-            }
+        for listed in results {
+            snapshot.items += listed.items
+            if let notice = listed.notice { snapshot.notices.append(notice) }
         }
         placeWindows(&snapshot)
         return snapshot
     }
 
     /// Tells each tab which desktop its window is on. Done here, off the main thread, so opening the list stays quick.
+    private static func list(_ app: NSRunningApplication, ask: Bool) -> Listed {
+        guard let bundleID = app.bundleIdentifier, let family = BrowserFamily.of(bundleID: bundleID) else { return Listed() }
+        let name = app.localizedName ?? bundleID
+        switch Automation.status(of: bundleID, ask: ask) {
+        case .denied: return Listed(notice: .needsAccess(name))
+        case .notRunning: return Listed()
+        case .unknown where !ask: return Listed()
+        case .allowed, .unknown: break
+        }
+        let started = Date()
+        let answer = family == .chromium ? ChromiumProcess.list(pid: app.processIdentifier) : run(listScript(family: family, bundleID: bundleID))
+        switch answer {
+        case .success(let text):
+            let windows = parse(text)
+            FinderLog.shared.note(String(format: "tabs of %@: %d windows in %.0f ms", name, windows.count, Date().timeIntervalSince(started) * 1000))
+            return Listed(items: items(from: windows, app: app, family: family, name: name))
+        case .failure(let error):
+            FinderLog.shared.note("tabs of \(name): error \(error.code)")
+            return Listed(notice: error.code == Automation.deniedCode ? .needsAccess(name) : .notResponding(name))
+        }
+    }
+
     private static func placeWindows(_ snapshot: inout TabSnapshot) {
         guard SkyLight.mainConnection != nil, !snapshot.items.isEmpty else { return }
         let started = Date()
@@ -234,9 +247,11 @@ enum BrowserTabs {
     static func switchTo(_ item: WindowItem) {
         guard let tab = item.tab, let bundleID = item.bundleID else { return }
         queue.async {
-            let source = selectScript(family: tab.family, bundleID: bundleID, tab: tab)
             let app = NSRunningApplication(processIdentifier: item.pid)
-            switch run(source) {
+            let answer = tab.family == .chromium
+                ? ChromiumProcess.select(pid: item.pid, tab: tab, closing: false)
+                : run(selectScript(family: tab.family, bundleID: bundleID, tab: tab))
+            switch answer {
             case .success(let text) where text.hasPrefix("ok"):
                 let numbers = text.split(separator: Character(separatorField)).dropFirst().compactMap { Double($0) }
                 let bounds = numbers.count == 4 ? CGRect(x: numbers[0], y: numbers[1], width: numbers[2] - numbers[0], height: numbers[3] - numbers[1]) : nil
@@ -258,7 +273,10 @@ enum BrowserTabs {
     static func close(_ item: WindowItem) {
         guard let tab = item.tab, let bundleID = item.bundleID else { return }
         queue.async {
-            switch run(selectScript(family: tab.family, bundleID: bundleID, tab: tab, closing: true)) {
+            let answer = tab.family == .chromium
+                ? ChromiumProcess.select(pid: item.pid, tab: tab, closing: true)
+                : run(selectScript(family: tab.family, bundleID: bundleID, tab: tab, closing: true))
+            switch answer {
             case .success(let text): if !text.hasPrefix("ok") { FinderLog.shared.note("close tab: already gone") }
             case .failure(let error): FinderLog.shared.note("close tab failed: \(error.code)")
             }
@@ -285,7 +303,7 @@ enum BrowserTabs {
 
     // MARK: Scripts
 
-    private struct ScriptError: Error {
+    struct ScriptError: Error {
         let code: Int
     }
 
@@ -586,4 +604,146 @@ enum WindowLocator {
     private static func close(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
+}
+
+
+/// Talks to one Chromium process by its process id. `tell application id "com.google.Chrome"` reaches whichever copy
+/// the system picks when two are running (a second profile, a test browser), which hid the tabs of the real one.
+enum ChromiumProcess {
+    private static let US = "\u{1F}"
+    private static let RS = "\u{1E}"
+
+    /// The same answer as the list script gives: `W` and `T` records split by U+001E, fields by U+001F.
+    /// Eight plain Apple events ("title of every tab of every window" and so on), however many windows and tabs there are.
+    static func list(pid: pid_t) -> Result<String, BrowserTabs.ScriptError> {
+        let everyWindow = specifier("cwin", form: "indx", data: allOrdinal, from: .null())
+        let everyTab = specifier("CrTb", form: "indx", data: allOrdinal, from: everyWindow)
+        func ask(_ code: String, of container: NSAppleEventDescriptor) -> Result<NSAppleEventDescriptor?, BrowserTabs.ScriptError> {
+            let property = specifier("prop", form: "prop", data: NSAppleEventDescriptor(typeCode: OSType(fourCC: code)), from: container)
+            let event = NSAppleEventDescriptor(
+                eventClass: OSType(fourCC: "core"), eventID: OSType(fourCC: "getd"),
+                targetDescriptor: NSAppleEventDescriptor(processIdentifier: pid), returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID)
+            )
+            event.setParam(property, forKeyword: OSType(fourCC: "----"))
+            do {
+                let reply = try event.sendEvent(options: [.waitForReply], timeout: 3)
+                if let code = reply.paramDescriptor(forKeyword: OSType(fourCC: "errn"))?.int32Value, code != 0 { return .failure(.init(code: Int(code))) }
+                return .success(reply.paramDescriptor(forKeyword: OSType(fourCC: "----")))
+            } catch {
+                return .failure(.init(code: (error as NSError).code))
+            }
+        }
+        func items(_ d: NSAppleEventDescriptor?) -> [NSAppleEventDescriptor] {
+            guard let d, d.numberOfItems > 0 else { return [] }
+            return (1...d.numberOfItems).compactMap { d.atIndex($0) }
+        }
+        func string(_ d: NSAppleEventDescriptor?) -> String { d?.stringValue ?? "" }
+
+        let ids: [NSAppleEventDescriptor]
+        switch ask("ID  ", of: everyWindow) {
+        case .success(let d): ids = items(d)
+        case .failure(let e): return .failure(e)
+        }
+        func optional(_ code: String, of container: NSAppleEventDescriptor) -> [NSAppleEventDescriptor] {
+            if case .success(let d) = ask(code, of: container) { return items(d) }
+            return []
+        }
+        let names = optional("pnam", of: everyWindow)
+        let modes = optional("mode", of: everyWindow)
+        let active = optional("acTI", of: everyWindow)
+        let bounds = optional("pbnd", of: everyWindow)
+        let titles = optional("pnam", of: everyTab)
+        let urls = optional("URL ", of: everyTab)
+        let tabIDs = optional("ID  ", of: everyTab)
+
+        var out: [String] = []
+        for (i, id) in ids.enumerated() {
+            var edges = ""
+            if i < bounds.count { edges = edgesText(bounds[i]) }
+            let mode = i < modes.count ? string(modes[i]) : ""
+            out.append(["W", string(id), i < active.count ? String(active[i].int32Value) : "0",
+                        mode.isEmpty ? "normal" : mode, i < names.count ? string(names[i]) : "", edges].joined(separator: US))
+            guard i < titles.count else { continue }
+            let t = items(titles[i]), u = i < urls.count ? items(urls[i]) : [], k = i < tabIDs.count ? items(tabIDs[i]) : []
+            for j in 0..<t.count {
+                let key = j < k.count && !string(k[j]).isEmpty ? string(k[j]) : String(j + 1)
+                out.append(["T", key, string(t[j]), j < u.count ? string(u[j]) : ""].joined(separator: US))
+            }
+        }
+        return .success(out.joined(separator: RS))
+    }
+
+    /// "left,top,right,bottom" from a window's bounds, which come as a list or as a QuickDraw rectangle (top, left, bottom, right).
+    private static func edgesText(_ d: NSAppleEventDescriptor) -> String {
+        if d.numberOfItems == 4 { return (1...4).map { String(d.atIndex($0)?.int32Value ?? 0) }.joined(separator: ",") }
+        guard d.descriptorType == DescType(fourCC: "qdrt"), d.data.count == 8 else { return "" }
+        let v = d.data.withUnsafeBytes { raw in (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 2, as: Int16.self)) } }
+        return "\(v[1]),\(v[0]),\(v[3]),\(v[2])"
+    }
+
+    /// "every": the absolute ordinal `all`.
+    private static var allOrdinal: NSAppleEventDescriptor {
+        var code = OSType(fourCC: "all ")
+        return NSAppleEventDescriptor(descriptorType: DescType(fourCC: "abso"), bytes: &code, length: 4)!
+    }
+
+    private static func specifier(_ want: String, form: String, data: NSAppleEventDescriptor, from: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
+        let record = NSAppleEventDescriptor.record()
+        record.setDescriptor(NSAppleEventDescriptor(typeCode: OSType(fourCC: want)), forKeyword: OSType(fourCC: "want"))
+        record.setDescriptor(NSAppleEventDescriptor(enumCode: OSType(fourCC: form)), forKeyword: OSType(fourCC: "form"))
+        record.setDescriptor(data, forKeyword: OSType(fourCC: "seld"))
+        record.setDescriptor(from, forKeyword: OSType(fourCC: "from"))
+        return record.coerce(toDescriptorType: DescType(fourCC: "obj "))!
+    }
+
+    /// Selects the tab (and raises its window), or closes it. "gone" when the window or tab is no longer there.
+    static func select(pid: pid_t, tab: BrowserTab, closing: Bool) -> Result<String, BrowserTabs.ScriptError> {
+        guard let app = SBApplication(processIdentifier: pid) else { return .failure(.init(code: -1)) }
+        app.timeout = 3 * 60
+        guard let windows = app.value(forKey: "windows") as? SBElementArray,
+              let ids = windows.value(forKey: "id") as? [Any] else { return .failure(error(app)) }
+        guard let w = ids.firstIndex(where: { text($0) == String(tab.windowID) }),
+              let window = windows.object(at: w) as? NSObject,
+              let tabs = window.value(forKey: "tabs") as? SBElementArray else { return .success("gone") }
+        var index = tab.tabIndex
+        if let tabIDs = tabs.value(forKey: "id") as? [Any], !tabIDs.isEmpty, !(tabIDs[0] is NSNull) {
+            guard let found = tabIDs.firstIndex(where: { text($0) == tab.tabKey }) else { return .success("gone") }
+            index = found + 1
+        }
+        guard index >= 1, index <= tabs.count else { return .success("gone") }
+        if closing {
+            return close(pid: pid, windowID: tab.windowID, tabIndex: index) ? .success("ok") : .failure(.init(code: -1))
+        }
+        window.setValue(index, forKey: "activeTabIndex")
+        window.setValue(1, forKey: "index")
+        guard let r = (window.value(forKey: "bounds") as? NSValue)?.rectValue else { return .success("ok") }
+        return .success(["ok", r.minX, r.minY, r.maxX, r.maxY].map { ($0 as? CGFloat).map { String(Int($0.rounded())) } ?? "ok" }.joined(separator: US))
+    }
+
+    /// `close tab N of window id W`, sent to the process as a plain Apple event.
+    private static func close(pid: pid_t, windowID: Int, tabIndex: Int) -> Bool {
+        let window = specifier("cwin", form: "ID  ", data: NSAppleEventDescriptor(int32: Int32(windowID)), from: .null())
+        let tab = specifier("CrTb", form: "indx", data: NSAppleEventDescriptor(int32: Int32(tabIndex)), from: window)
+        let event = NSAppleEventDescriptor(
+            eventClass: OSType(fourCC: "core"), eventID: OSType(fourCC: "clos"),
+            targetDescriptor: NSAppleEventDescriptor(processIdentifier: pid), returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID)
+        )
+        event.setParam(tab, forKeyword: OSType(fourCC: "----"))
+        return (try? event.sendEvent(options: [.waitForReply], timeout: 3)) != nil
+    }
+
+    private static func error(_ app: SBApplication) -> BrowserTabs.ScriptError {
+        .init(code: (app.lastError() as NSError?)?.code ?? -1)
+    }
+
+    private static func at(_ list: [Any], _ i: Int) -> Any? { i < list.count ? list[i] : nil }
+
+    private static func text(_ value: Any?, _ fallback: String = "") -> String {
+        guard let value, !(value is NSNull) else { return fallback }
+        return "\(value)"
+    }
+}
+
+private extension OSType {
+    init(fourCC: String) { self = fourCC.utf8.reduce(0) { $0 << 8 | OSType($1) } }
 }

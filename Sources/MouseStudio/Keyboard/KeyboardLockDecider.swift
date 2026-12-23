@@ -47,6 +47,73 @@ struct KeyboardLockDecider {
     /// The last decisions, for the diagnostics report. Never holds which key it was, only what kind of event and the verdict.
     private(set) var recent: [String] = []
 
+    /// One physical modifier key: its HID identity and the bits it puts into an event's flags.
+    private struct ModifierKey {
+        let id: UInt64
+        let keyCode: Int64
+        let flag: UInt64
+        /// The left/right bit macOS adds next to `flag`; 0 when there is none.
+        let sideFlag: UInt64
+    }
+
+    /// Caps Lock is not here: it is a state that stays on after the key is let go, so `KeyboardBlocker` restores it instead.
+    private static let modifierKeys: [ModifierKey] = {
+        func key(_ page: UInt32, _ usage: UInt32, _ keyCode: Int64, _ flag: CGEventFlags, _ sideFlag: UInt64) -> ModifierKey {
+            ModifierKey(id: modifierID(page: page, usage: usage), keyCode: keyCode, flag: flag.rawValue, sideFlag: sideFlag)
+        }
+        return [
+            key(0x07, 0xE0, 59, .maskControl, 0x0001), key(0x07, 0xE4, 62, .maskControl, 0x2000),
+            key(0x07, 0xE1, 56, .maskShift, 0x0002), key(0x07, 0xE5, 60, .maskShift, 0x0004),
+            key(0x07, 0xE2, 58, .maskAlternate, 0x0020), key(0x07, 0xE6, 61, .maskAlternate, 0x0040),
+            key(0x07, 0xE3, 55, .maskCommand, 0x0008), key(0x07, 0xE7, 54, .maskCommand, 0x0010),
+            // Fn / Globe, which Apple keyboards report on one of its own two pages.
+            key(0x00FF, 0x03, 63, .maskSecondaryFn, 0), key(0xFF01, 0x03, 63, .maskSecondaryFn, 0),
+        ]
+    }()
+
+    private static func modifierID(page: UInt32, usage: UInt32) -> UInt64 { UInt64(page) << 32 | UInt64(usage) }
+
+    static func isModifier(page: UInt32, usage: UInt32) -> Bool {
+        let id = modifierID(page: page, usage: usage)
+        return modifierKeys.contains { $0.id == id }
+    }
+
+    /// Modifier keys that are held right now, as the hardware reports them.
+    private var builtInHeld = Set<UInt64>()
+    private var externalHeld = Set<UInt64>()
+    /// The modifier the Mac's keyboard pressed, while that is still the latest thing any modifier did.
+    private var latestBuiltInPress: UInt64?
+
+    mutating func noteModifier(page: UInt32, usage: UInt32, isBuiltIn: Bool, isDown: Bool) {
+        guard Self.isModifier(page: page, usage: usage) else { return }
+        let id = Self.modifierID(page: page, usage: usage)
+        latestBuiltInPress = isBuiltIn && isDown ? id : nil
+        switch (isBuiltIn, isDown) {
+        case (true, true): builtInHeld.insert(id)
+        case (true, false): builtInHeld.remove(id)
+        case (false, true): externalHeld.insert(id)
+        case (false, false): externalHeld.remove(id)
+        }
+    }
+
+    /// Forget what is held: a new lock reads the keyboards again.
+    mutating func resetHeld() { builtInHeld = []; externalHeld = []; latestBuiltInPress = nil }
+    /// A vanished keyboard never reports its releases.
+    mutating func forgetExternalHeld() { externalHeld = [] }
+
+    /// The flags an event should carry while locked: without the modifiers that only the Mac's own keyboard is holding.
+    /// Blocking the modifier's own event is not enough, because clicks, scrolls and the other keyboard's keys still carry it.
+    func strippedFlags(_ flags: UInt64) -> UInt64 {
+        guard !builtInHeld.isEmpty else { return flags }
+        var result = flags
+        for key in Self.modifierKeys where builtInHeld.contains(key.id) && !externalHeld.contains(key.id) {
+            result &= ~key.sideFlag
+            let heldElsewhere = Self.modifierKeys.contains { $0.flag == key.flag && externalHeld.contains($0.id) }
+            if !heldElsewhere { result &= ~key.flag }
+        }
+        return result
+    }
+
     private mutating func log(_ line: String) {
         recent.append(line)
         if recent.count > 24 { recent.removeFirst(recent.count - 24) }
@@ -147,8 +214,17 @@ struct KeyboardLockDecider {
 
     /// Modifier keys: a press is swallowed like any key, but a release always passes so that a modifier held down while
     /// the lock was switched on (⌃⌥⌘ of the shortcut) can't stay "stuck" for the apps.
-    mutating func shouldBlockModifierChange(keyboardType: Int64, newFlags: UInt64, currentFlags: UInt64, at time: TimeInterval) -> Bool {
+    mutating func shouldBlockModifierChange(keyboardType: Int64, keyCode: Int64 = -1, newFlags: UInt64, currentFlags: UInt64, at time: TimeInterval) -> Bool {
         let mask = Self.modifierMask
+        // The hardware just reported this very key going down on the Mac's keyboard: no guessing needed. Only just after the
+        // press, because the other keyboard letting go of the same key must get through (the flags are cleaned anyway).
+        let pressedHere = Self.modifierKeys.contains {
+            $0.keyCode == keyCode && newFlags & $0.flag != 0 && $0.id == latestBuiltInPress && !externalHeld.contains($0.id)
+        }
+        if pressedHere {
+            _ = shouldBlockKey(keyboardType: keyboardType, at: time) // still learn this keyboard's number
+            return true
+        }
         let isRelease = (newFlags & mask) & ~(currentFlags & mask) == 0
         if isRelease { return false }
         return shouldBlockKey(keyboardType: keyboardType, at: time)

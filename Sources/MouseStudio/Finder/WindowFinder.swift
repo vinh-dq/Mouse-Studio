@@ -61,6 +61,7 @@ final class WindowFinder {
     private let tabHistory = FinderHistoryStore(fileName: "finder-tab-history.json")
     /// The last tabs read from the browsers, shown at once on the next opening and then refreshed.
     private var tabCache: (snapshot: TabSnapshot, date: Date)?
+    private var isReadingAhead = false
     /// The pages picked in the tabs list since launch, latest first; the "recent" row of the tabs is made from them.
     var recentTabURLs: [String] = []
     private var clickMonitor: Any?
@@ -291,9 +292,10 @@ final class WindowFinder {
         let screen = Self.screenUnderPointer()
         let showsPictures = settings.showPreviews && WindowThumbnailer.hasAccess
         let visible = screen.visibleFrame
-        // The panel starts high and may be tall, so many windows are seen at once; beyond that the body scrolls.
-        let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.noticeHeight + FinderMetrics.filterHeight
-        let budget = max(FinderMetrics.minBody, visible.height * 0.9 - 2 * FinderMetrics.inset - chrome)
+        // The panel starts high and may be tall, so many windows are seen at once; beyond that the body scrolls. (The shadow room around it is clear, so it may reach past the screen edge.)
+        let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.filterHeight
+        let budget = max(FinderMetrics.minBody, visible.height * 0.9 - chrome)
+        readTabsAhead(mode: mode)
         model.isVisible = false
         model.recentTabURLs = recentTabURLs
         model.homeDisplayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
@@ -311,7 +313,7 @@ final class WindowFinder {
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panelTop = visible.maxY - visible.height * 0.06
+        panelTop = visible.maxY - visible.height * 0.035
         panel.setFrame(frame(for: model.contentHeight, on: screen), display: false)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -410,6 +412,24 @@ final class WindowFinder {
             tabCache = (snapshot, cached.date)
         }
         refreshTabs(session: session, after: 0.45)
+    }
+
+    /// While the windows are on screen, the tabs are read quietly, so pressing Tab finds them ready. Only when the
+    /// browsers have been allowed already, and not more often than every ten seconds.
+    private func readTabsAhead(mode: FinderMode) {
+        guard mode == .windows, settings.tabsEnabled, !isReadingAhead, !FinderDemo.isActive else { return }
+        if let tabCache, Date().timeIntervalSince(tabCache.date) < 10 { return }
+        isReadingAhead = true
+        let order = appOrder
+        let started = Date()
+        Task { [weak self] in
+            let snapshot = await BrowserTabs.snapshot(appOrder: order, ask: false)
+            guard let self else { return }
+            isReadingAhead = false
+            // A newer, fuller read (the user already pressed Tab) is not overwritten.
+            if let cache = tabCache, cache.date > started { return }
+            tabCache = (snapshot, Date())
+        }
     }
 
     private func refreshTabs(session current: Int, after delay: TimeInterval = 0) {

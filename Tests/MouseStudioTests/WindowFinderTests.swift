@@ -181,7 +181,7 @@ struct FinderModelTests {
     }
 
     @Test func thePanelShrinksToFitANarrowScreen() {
-        #expect(model(available: 1500).panelWidth == FinderMetrics.panelWidth)
+        #expect(model(available: 1800).panelWidth == FinderMetrics.panelWidth)
         #expect(model(available: 800).panelWidth == 800)
     }
 
