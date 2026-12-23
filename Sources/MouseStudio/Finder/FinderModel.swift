@@ -115,6 +115,9 @@ final class FinderModel: ObservableObject {
     private(set) var hostWindow: [String: String] = [:]
     /// Pages picked in the tabs list since Mouse Studio started, latest first (kept in memory only).
     var recentTabURLs: [String] = []
+    /// The windows used before this opening, for the "recent" row of the windows.
+    var windowRecency = WindowRecency()
+    static let recentCount = 5
 
     /// The list being searched.
     var items: [WindowItem] { mode == .windows ? windowItems : tabItems }
@@ -487,14 +490,13 @@ final class FinderModel: ObservableObject {
         if let chip, counts[chip] == nil { self.chip = nil }
 
         if mode == .windows {
-            // The first window is the one you came from; the ones after it were used before it.
-            recents = Array(windowItems.dropFirst().prefix(4))
+            recents = windowRecency.recent(in: windowItems, count: Self.recentCount)
         } else {
             // The page picked last is most likely the one you are on (when it still shows in its window): leave it out, as the
             // windows leave out the one you came from.
             var urls = recentTabURLs
             if let latest = urls.first, tabItems.first(where: { $0.tab?.url == latest })?.tab?.isActive == true { urls.removeFirst() }
-            recents = Array(urls.compactMap { url in tabItems.first { $0.tab?.url == url } }.prefix(4))
+            recents = Array(urls.compactMap { url in tabItems.first { $0.tab?.url == url } }.prefix(Self.recentCount))
         }
 
         var byPage: [String: [String]] = [:]

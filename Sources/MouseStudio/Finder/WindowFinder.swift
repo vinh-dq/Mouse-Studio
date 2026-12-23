@@ -64,6 +64,7 @@ final class WindowFinder {
     private var isReadingAhead = false
     /// The pages picked in the tabs list since launch, latest first; the "recent" row of the tabs is made from them.
     var recentTabURLs: [String] = []
+    private let focusTracker = WindowFocusTracker()
     private var clickMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
     private let thumbnailer = WindowThumbnailer()
@@ -78,6 +79,8 @@ final class WindowFinder {
         trigger.onPressed = { [unowned self] in keyPressed() }
         trigger.onReleased = { [unowned self] in keyReleased() }
         trigger.onDisturbed = { [unowned self] in keyDisturbed() }
+
+        if !FinderDemo.isActive { focusTracker.start() }
 
         let workspace = NSWorkspace.shared
         appOrder = workspace.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
@@ -298,6 +301,8 @@ final class WindowFinder {
         readTabsAhead(mode: mode)
         model.isVisible = false
         model.recentTabURLs = recentTabURLs
+        if !FinderDemo.isActive { focusTracker.refresh() } // the window in use as the list opens is left out of "recent"
+        model.windowRecency = focusTracker.recency
         model.homeDisplayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
         model.begin(
             items: items,
@@ -524,6 +529,7 @@ final class WindowFinder {
             if recentTabURLs.count > 12 { recentTabURLs.removeLast() }
         }
         close()
+        if item.tab == nil, let id = item.windowID { focusTracker.note(id) }
         if item.tab != nil { BrowserTabs.switchTo(item) } else { WindowActions.focus(item) }
     }
 

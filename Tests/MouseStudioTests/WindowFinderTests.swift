@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import MouseStudio
@@ -632,7 +633,7 @@ struct FinderFilterRowTests {
     }
 
     @Test func recentWindowsAreTheOnesAfterTheCurrentOne() {
-        #expect(model().recents.map(\.id) == ["w2", "w3", "w4", "w5"])
+        #expect(model().recents.map(\.id) == ["w2", "w3", "w4", "w5", "w6"])
     }
 
     @Test func recentTabsAreTheOnesPickedBeforeLatestFirst() {
@@ -767,5 +768,38 @@ struct BrowserWindowForTabsTests {
         ]
         let result = DesktopOverview.attach(tabs: tabs, to: windows)
         #expect(result.allSatisfy { $0.hostWindowID == nil })
+    }
+}
+
+@Suite("Recent windows")
+struct WindowRecencyTests {
+    private func items(_ ids: [CGWindowID]) -> [WindowItem] {
+        ids.map {
+            WindowItem(id: "w\($0)", pid: 1, windowID: $0, appName: "App", bundleID: "a", title: "\($0)", isMinimized: false,
+                       isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil, icon: nil)
+        }
+    }
+
+    @Test func followsTheOrderOfUseNotTheOrderOfTheList() {
+        var recency = WindowRecency()
+        for id: CGWindowID in [7, 3, 6, 1] { recency.note(id) }
+        recency.current = 1
+        #expect(recency.recent(in: items([1, 2, 3, 4, 5, 6, 7]), count: 5).compactMap(\.windowID) == [6, 3, 7, 2, 4])
+    }
+
+    @Test func usingAWindowAgainMovesItToTheFrontOnce() {
+        var recency = WindowRecency()
+        for id: CGWindowID in [1, 2, 1] { recency.note(id) }
+        #expect(recency.order == [1, 2])
+    }
+
+    @Test func closedWindowsAreSkippedAndWithNoCurrentWindowTheLatestShows() {
+        var recency = WindowRecency()
+        for id: CGWindowID in [2, 9] { recency.note(id) }
+        #expect(recency.recent(in: items([1, 2]), count: 5).compactMap(\.windowID) == [2, 1])
+    }
+
+    @Test func beforeAnythingWasSeenTheListsOwnOrderIsUsed() {
+        #expect(WindowRecency().recent(in: items([1, 2, 3, 4, 5, 6, 7]), count: 5).compactMap(\.windowID) == [2, 3, 4, 5, 6])
     }
 }
