@@ -44,6 +44,7 @@ extension FinderDemo {
                 Spec(title: "Test Case - Google Sheets", url: "https://docs.google.com/spreadsheets/d/2def/edit"),
                 Spec(title: "Dashboard | Portal", url: "https://portal.example.com/"),
                 Spec(title: "Bug #107 · Issue · acme/backlog", url: "https://github.com/acme/backlog/issues/107"),
+                Spec(title: "Pull requests · acme/web-automation", url: "https://github.com/acme/web-automation/pulls"),
             ]),
             ("Google Chrome", "com.google.Chrome", .chromium, "research", 1, chrome, [
                 Spec(title: "Claude Certified Architect — Practice Exam", url: "https://examcademy.com/exams/anthropic/cca-f/1"),
@@ -69,6 +70,8 @@ extension FinderDemo {
                     title: spec.title, isMinimized: false, isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil,
                     icon: window.icon, tab: tab, spaceKey: demoSpaces[min(windowIndex, 2)].key
                 ))
+                // Which made-up window's picture stands for these tabs (`windows()` makes them, "demo0"…).
+                items[items.count - 1].hostWindowID = "demo\([4, 0, 5][windowIndex])"
             }
         }
         return items
@@ -216,8 +219,10 @@ extension WindowFinder {
         var demo = WindowFinderSettings()
         demo.cardSize = size
         apply(demo)
-        model.spaceLayout = { [FinderDemo.demoSpaces] }
+        // `MOUSESTUDIO_DEMO_SPACES=1`: one desktop only, which lists everything flat.
+        model.spaceLayout = ProcessInfo.processInfo.environment["MOUSESTUDIO_DEMO_SPACES"] == "1" ? { [] } : { [FinderDemo.demoSpaces] }
         if let tabs {
+            recentTabURLs = [tabs[3].tab?.url, tabs[7].tab?.url, tabs[1].tab?.url].compactMap { $0 }
             show(items, byHold: false, mode: .tabs, tabs: tabs)
             model.replace(tabs: tabs, notices: [])
             loadFavicons(for: tabs)

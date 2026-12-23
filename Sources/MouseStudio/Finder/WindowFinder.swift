@@ -61,6 +61,8 @@ final class WindowFinder {
     private let tabHistory = FinderHistoryStore(fileName: "finder-tab-history.json")
     /// The last tabs read from the browsers, shown at once on the next opening and then refreshed.
     private var tabCache: (snapshot: TabSnapshot, date: Date)?
+    /// The pages picked in the tabs list since launch, latest first; the "recent" row of the tabs is made from them.
+    var recentTabURLs: [String] = []
     private var clickMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
     private let thumbnailer = WindowThumbnailer()
@@ -290,9 +292,10 @@ final class WindowFinder {
         let showsPictures = settings.showPreviews && WindowThumbnailer.hasAccess
         let visible = screen.visibleFrame
         // The panel starts high and may be tall, so many windows are seen at once; beyond that the body scrolls.
-        let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.noticeHeight
+        let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.noticeHeight + FinderMetrics.filterHeight
         let budget = max(FinderMetrics.minBody, visible.height * 0.9 - 2 * FinderMetrics.inset - chrome)
         model.isVisible = false
+        model.recentTabURLs = recentTabURLs
         model.homeDisplayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
         model.begin(
             items: items,
@@ -319,7 +322,9 @@ final class WindowFinder {
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.close() }
         }
-        if showsPictures && !FinderDemo.isActive && mode == .windows { loadThumbnails() }
+        // The list of windows that can be captured is read once for each opening (a key hold has already started it).
+        if showsPictures && prepareTask == nil && !FinderDemo.isActive { prepareTask = Task { await thumbnailer.prepare() } }
+        if showsPictures && !FinderDemo.isActive { loadThumbnails() }
     }
 
     // MARK: Tabs
@@ -356,6 +361,7 @@ final class WindowFinder {
             model.setLoading(.tabs, true)
         }
         model.setMode(.tabs)
+        if model.showsPictures && !FinderDemo.isActive { loadThumbnails() }
         refreshTabs(session: session)
         refreshWindowsForTabs(session: session)
     }
@@ -368,6 +374,8 @@ final class WindowFinder {
             let items = await fetchSnapshot()
             guard isShown, session == current else { return }
             model.replace(items: items)
+            // The browser windows are known now, so their pictures can be taken for the tabs.
+            if model.showsPictures && !FinderDemo.isActive { loadThumbnails() }
         }
     }
 
@@ -386,7 +394,7 @@ final class WindowFinder {
             let items = await fetchSnapshot()
             guard isShown, session == current else { return }
             model.replace(items: items)
-            if model.showsPictures && !FinderDemo.isActive && model.thumbnails.isEmpty { loadThumbnails() }
+            if model.showsPictures && !FinderDemo.isActive { loadThumbnails() }
         }
     }
 
@@ -416,6 +424,7 @@ final class WindowFinder {
             guard isShown, session == current else { return }
             model.replace(tabs: snapshot.items, notices: snapshot.notices)
             loadFavicons(for: snapshot.items)
+            if model.showsPictures && model.mode == .tabs && !FinderDemo.isActive { loadThumbnails() }
         }
     }
 
@@ -470,6 +479,8 @@ final class WindowFinder {
         session += 1
         let closing = session
         thumbnailTask?.cancel()
+        // What could be captured is read again at the next opening: windows come and go in between.
+        prepareTask = nil
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         model.isVisible = false
@@ -487,6 +498,11 @@ final class WindowFinder {
 
     private func commit(item: WindowItem) {
         if settings.rememberChoices { (item.tab != nil ? tabHistory : history).record(query: model.query, item: item) }
+        if let tab = item.tab, !tab.isPrivate, settings.rememberChoices {
+            recentTabURLs.removeAll { $0 == tab.url }
+            recentTabURLs.insert(tab.url, at: 0)
+            if recentTabURLs.count > 12 { recentTabURLs.removeLast() }
+        }
         close()
         if item.tab != nil { BrowserTabs.switchTo(item) } else { WindowActions.focus(item) }
     }
@@ -581,14 +597,24 @@ final class WindowFinder {
 
     private func loadThumbnails() {
         thumbnailTask?.cancel()
-        // The chosen window first, then the rest in the order they appear.
-        let chosen = model.selected?.id
-        let inView = model.itemsInViewOrder
-        let ordered = inView.filter { $0.id == chosen } + inView.filter { $0.id != chosen }
-        let targets = ordered.compactMap { item in item.windowID.map { (item.id, $0) } }
+        // The chosen one first, then the recent ones (their pictures show when the pointer rests on them), then the rest in
+        // the order they appear. In the tabs, the pictures are of the browser windows that hold them.
+        let ordered: [WindowItem]
+        if model.mode == .tabs {
+            let first = ([model.selected] + model.recents.map { Optional($0) }).compactMap { $0.flatMap { model.hostWindow[$0.id] } }
+            let windows = model.browserWindowsInViewOrder
+            ordered = first.compactMap { id in windows.first { $0.id == id } } + windows
+        } else {
+            let inView = model.itemsInViewOrder
+            let first = ([model.selected?.id] + model.recents.map { Optional($0.id) }).compactMap { $0 }
+            ordered = first.compactMap { id in inView.first { $0.id == id } } + inView
+        }
+        var seen = Set<String>()
+        let targets = ordered.filter { seen.insert($0.id).inserted && model.thumbnails[$0.id] == nil }
+            .compactMap { item in item.windowID.map { (item.id, $0) } }
         let thumbnailer = self.thumbnailer
         let preparing = prepareTask
-        let width = model.cardWidth
+        let width = max(model.cardWidth, 220)
         thumbnailTask = Task { [weak self] in
             if let preparing { await preparing.value } else { await thumbnailer.prepare() }
             var index = 0

@@ -141,7 +141,8 @@ struct DesktopOverview {
     // MARK: Building
 
     /// Everything in one list, for when there is a single desktop.
-    static func flat(items: [WindowItem], mode: FinderMode, displays: [DisplayInfo?] = [], homeDisplayID: CGDirectDisplayID? = nil) -> DesktopOverview {
+    static func flat(items: [WindowItem], mode: FinderMode, windows: [WindowItem] = [], displays: [DisplayInfo?] = [], homeDisplayID: CGDirectDisplayID? = nil) -> DesktopOverview {
+        let items = mode == .tabs ? attach(tabs: items, to: windows) : items
         let column = Column(id: "all", title: "", isHere: false, isShown: false, groups: groups(items, tabs: mode == .tabs, column: "all"))
         return DesktopOverview(rows: [Row(id: 0, name: nil, columns: [column])], isFlat: true)
     }
@@ -260,6 +261,9 @@ struct DesktopOverview {
         guard !windows.isEmpty else { return tabs }
         var used: Set<String> = []
         var chosen: [String: WindowItem] = [:]
+        // Browser windows found by title where no other window of the browser could be taken for them: only these are
+        // given a picture, as a wrong match would show another window's picture.
+        var certain: Set<String> = []
         var result = tabs
         for index in result.indices {
             guard let tab = result[index].tab else { continue }
@@ -274,10 +278,15 @@ struct DesktopOverview {
                 if let match {
                     used.insert(match.id)
                     chosen[group] = match
+                    let same = windows.filter { $0.pid == pid }
+                    let prefixed = same.filter { !shown.isEmpty && $0.title.hasPrefix(shown) }
+                    let containing = same.filter { !shown.isEmpty && $0.title.contains(shown) }
+                    if (prefixed.isEmpty ? containing.count : prefixed.count) <= 1 { certain.insert(group) }
                 }
             }
             guard let window = chosen[group] else { continue }
             result[index].windowTitle = window.title
+            if certain.contains(group) { result[index].hostWindowID = window.id }
             if let key = window.spaceKey {
                 result[index].spaceKey = key
                 result[index].isOnNoDesktop = false
