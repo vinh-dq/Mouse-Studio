@@ -194,7 +194,9 @@ private struct SearchHeader: View {
                         .font(.system(size: 22))
                         .lineLimit(1)
                         .truncationMode(.head)
-                    Caret()
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(model.isAllSelected ? 0.3 : 0)))
+                    // As in a text field, no caret while the text is selected.
+                    Caret().opacity(model.isAllSelected ? 0 : 1)
                 }
             }
             Spacer(minLength: 8)

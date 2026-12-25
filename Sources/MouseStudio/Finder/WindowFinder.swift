@@ -26,6 +26,12 @@ final class FinderPanel: NSPanel {
         animationBehavior = .none
     }
 
+    /// ⌘A, ⌘V and the rest must reach the search line, not an Edit menu of the app.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, keyHandler?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, keyHandler?(event) == true { return }
         super.sendEvent(event)
@@ -537,8 +543,13 @@ final class WindowFinder {
 
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isShown else { return false }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = FinderEditing.modifiers(event.modifierFlags, holding: openedByHold && isHolding ? settings.key : nil)
         let command = flags.contains(.command)
+
+        if let edit = FinderEditing.command(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: flags) {
+            perform(edit)
+            return true
+        }
 
         switch event.keyCode {
         case 53: // esc
@@ -550,20 +561,13 @@ final class WindowFinder {
         case 48: // tab: between windows and tabs (one step through the list when tabs are off)
             if settings.tabsEnabled { switchMode() } else { model.move(flags.contains(.shift) ? -1 : 1) }
             return true
-        case 123: model.moveSide(-1); return true
-        case 124: model.moveSide(1); return true
-        case 125: model.moveRow(1); return true
-        case 126: model.moveRow(-1); return true
+        case 123: model.deselect(); model.moveSide(-1); return true
+        case 124: model.deselect(); model.moveSide(1); return true
+        case 125: model.deselect(); model.moveRow(1); return true
+        case 126: model.deselect(); model.moveRow(-1); return true
         case 49: // space
             if command { return true }
             if !model.query.isEmpty { model.type(" ") }
-            return true
-        case 51: // delete
-            if command {
-                model.clearQuery()
-            } else {
-                model.backspace()
-            }
             return true
         default: break
         }
@@ -592,6 +596,26 @@ final class WindowFinder {
             model.type(text)
         }
         return true
+    }
+
+    private func perform(_ edit: FinderEditing.Command) {
+        let pasteboard = NSPasteboard.general
+        switch edit {
+        case .selectAll: model.selectAll()
+        case .copy, .cut:
+            // With nothing selected the clipboard is left alone.
+            guard model.isAllSelected else { return }
+            pasteboard.clearContents()
+            pasteboard.setString(model.query, forType: .string)
+            if edit == .cut { model.clearQuery() }
+        case .paste:
+            let text = FinderEditing.pasted(pasteboard.string(forType: .string) ?? "")
+            if !text.isEmpty { model.type(text) }
+        case .deleteCharacter: model.backspace()
+        case .deleteWord: model.deleteWord()
+        case .clearAll: model.clearQuery()
+        case .deleteForward: if model.isAllSelected { model.clearQuery() }
+        }
     }
 
     /// Does `action` to the window, then asks for the list again a moment later, because an app can refuse

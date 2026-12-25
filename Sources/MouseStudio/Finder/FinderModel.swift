@@ -89,6 +89,8 @@ final class FinderModel: ObservableObject {
     /// The items the typed text lists, best first. Everything else stays on screen, faded.
     @Published private(set) var results: [WindowItem] = []
     @Published private(set) var query = ""
+    /// The whole typed text is selected (⌘A): typing replaces it, ⌫ erases it.
+    @Published private(set) var isAllSelected = false
     @Published private(set) var selection = 0
     @Published private(set) var thumbnails: [String: NSImage] = [:]
     @Published private(set) var contentHeight: CGFloat = FinderMetrics.emptyHeight + FinderMetrics.searchHeight + FinderMetrics.footerHeight
@@ -199,6 +201,7 @@ final class FinderModel: ObservableObject {
         self.releaseKey = releaseKey
         self.showsPictures = showsPictures
         query = ""
+        isAllSelected = false
         interacted = false
         thumbnails = [:]
         pointerMoved = false
@@ -225,6 +228,7 @@ final class FinderModel: ObservableObject {
         results = []
         thumbnails = [:]
         query = ""
+        isAllSelected = false
     }
 
     /// A fresh list (after a window was closed, say): the query and the selected window are kept where possible.
@@ -283,6 +287,7 @@ final class FinderModel: ObservableObject {
         }
         interacted = true
         chip = nil
+        isAllSelected = false
         rebuildOverview()
         refilter(keeping: nil)
     }
@@ -302,22 +307,48 @@ final class FinderModel: ObservableObject {
     // MARK: Typing
 
     func type(_ text: String) {
-        query += text
+        if isAllSelected {
+            isAllSelected = false
+            // A space over the selection only erases it: a search never starts with one.
+            query = text.allSatisfy(\.isWhitespace) ? "" : text
+        } else {
+            query += text
+        }
         interacted = true
         refilter(keeping: nil)
     }
 
     func backspace() {
+        guard !isAllSelected else { return clearQuery() }
         guard !query.isEmpty else { return }
         query.removeLast()
         interacted = true
         refilter(keeping: nil)
     }
 
+    /// ⌥⌫: erases the last word.
+    func deleteWord() {
+        guard !isAllSelected else { return clearQuery() }
+        guard !query.isEmpty else { return }
+        query = FinderEditing.deletingLastWord(query)
+        interacted = true
+        refilter(keeping: nil)
+    }
+
+    /// ⌘A.
+    func selectAll() {
+        isAllSelected = !query.isEmpty
+    }
+
+    func deselect() {
+        if isAllSelected { isAllSelected = false }
+    }
+
     /// A click on a chip: only that app's windows (or that site's tabs) stay lit; again to let go.
     func toggleChip(_ key: String) {
         let keep = selected?.id
         chip = chip == key ? nil : key
+        isAllSelected = false
         interacted = true
         refilter(keeping: keep)
     }
@@ -329,6 +360,7 @@ final class FinderModel: ObservableObject {
             return
         }
         query = ""
+        isAllSelected = false
         refilter(keeping: nil)
     }
 

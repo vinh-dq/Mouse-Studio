@@ -152,6 +152,8 @@ Nhấn nhanh, hoặc nhấn phím khác sớm hơn, thì phím vẫn thuộc v�
 | Phím | Tác dụng |
 |---|---|
 | chữ cái | Lọc theo tên ứng dụng và tiêu đề cửa sổ |
+| ⌘A · ⌘C · ⌘X · ⌘V | Chọn tất cả, sao chép, cắt, dán chữ đã gõ |
+| ⌫ · ⌥⌫ · ⌘⌫ | Xóa một ký tự · xóa từ cuối · xóa hết |
 | ← → ↑ ↓ | Chọn cửa sổ (hoặc rê chuột lên cửa sổ đó) |
 | ⇥ | Chuyển giữa cửa sổ và tab trình duyệt |
 | ⌘W (ở danh sách tab) | Đóng tab đang chọn |
@@ -159,6 +161,8 @@ Nhấn nhanh, hoặc nhấn phím khác sớm hơn, thì phím vẫn thuộc v�
 | ⌘W · ⌘M | Đóng · thu nhỏ cửa sổ đang chọn |
 | ⌘Q · ⌘H | Thoát · ẩn ứng dụng của cửa sổ đó |
 | ↩ · esc | Chuyển ngay · hủy |
+
+Phím đang giữ để mở danh sách không được tính là phím bổ trợ: ⌫ vẫn xóa từng ký tự. Muốn dùng ⌥⌫, ⌘A…, hãy bấm phím ⌥ hoặc ⌘ ở phía bên kia.
 
 Thả phím chỉ chuyển cửa sổ khi bạn đã gõ, đã chọn hoặc đang xem nhanh; nếu không, danh sách chỉ đóng lại.
 Ảnh xem trước cần quyền **Ghi màn hình**; không có quyền này, danh sách hiện biểu tượng ứng dụng. Mouse Studio chỉ đọc tiêu đề

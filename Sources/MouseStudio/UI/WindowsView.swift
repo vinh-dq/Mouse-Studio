@@ -171,6 +171,10 @@ struct WindowsView: View {
             SettingsGroup(title: "In the list", footer: "You can also open the list with a mouse button: add a gesture in Buttons and choose Find Window.") {
                 ShortcutRow(keys: ["A", "B", "C"], text: "Filter by app name and window title (or tab title and address); accents don't matter")
                 SettingsDivider()
+                ShortcutRow(keys: ["⌘A", "⌘C", "⌘X", "⌘V"], text: "Select all, copy, cut and paste the typed text")
+                SettingsDivider()
+                ShortcutRow(keys: ["⌥⌫", "⌘⌫"], text: "Erase the last word, or everything typed")
+                SettingsDivider()
                 ShortcutRow(keys: ["⇥"], text: "Switch between searching windows and browser tabs")
                 SettingsDivider()
                 ShortcutRow(keys: ["←", "→", "↑", "↓"], text: "Choose a window, or move the pointer over one")
