@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -801,5 +802,93 @@ struct WindowRecencyTests {
 
     @Test func beforeAnythingWasSeenTheListsOwnOrderIsUsed() {
         #expect(WindowRecency().recent(in: items([1, 2, 3, 4, 5, 6, 7]), count: 5).compactMap(\.windowID) == [2, 3, 4, 5, 6])
+    }
+}
+
+@Suite("Finder search editing")
+@MainActor
+struct FinderEditingTests {
+    private let rightOption = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x40)
+    private let bothOptions = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | 0x60)
+
+    private func model(_ query: String) -> FinderModel {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.begin(items: [], releaseKey: nil, showsPictures: false)
+        model.type(query)
+        return model
+    }
+
+    private func command(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags, holding: FinderKey? = nil) -> FinderEditing.Command? {
+        FinderEditing.command(keyCode: code, characters: characters, modifiers: FinderEditing.modifiers(flags, holding: holding))
+    }
+
+    @Test func theHeldKeyIsNotAModifier() {
+        #expect(command(51, "", rightOption, holding: .rightOption) == .deleteCharacter)
+        #expect(command(51, "", bothOptions, holding: .rightOption) == .deleteWord)
+        #expect(command(51, "", rightOption) == .deleteWord)
+        let rightCommand = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.command.rawValue | 0x10)
+        #expect(FinderEditing.modifiers(rightCommand, holding: .rightCommand).isEmpty)
+        let rightControl = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.control.rawValue | 0x2000)
+        #expect(FinderEditing.modifiers(rightControl, holding: .rightControl).isEmpty)
+    }
+
+    @Test func editingKeys() {
+        #expect(command(0, "a", .command) == .selectAll)
+        #expect(command(0, "a", [.command, rightOption], holding: .rightOption) == .selectAll)
+        #expect(command(9, "v", .command) == .paste)
+        #expect(command(51, "", .command) == .clearAll)
+        #expect(command(117, "", []) == .deleteForward)
+        #expect(command(13, "w", .command) == nil)
+        #expect(command(0, "a", []) == nil)
+    }
+
+    @Test func wordsAreErasedFromTheEnd() {
+        #expect(FinderEditing.deletingLastWord("bao cao thang") == "bao cao ")
+        #expect(FinderEditing.deletingLastWord("bao cao  ") == "bao ")
+        #expect(FinderEditing.deletingLastWord("Cửa sổ") == "Cửa ")
+        #expect(FinderEditing.deletingLastWord("chrome") == "")
+        #expect(FinderEditing.deletingLastWord("...") == "")
+    }
+
+    @Test func pasteIsOneLine() {
+        #expect(FinderEditing.pasted("  bao cao\r\n\tthang 11\n") == "bao cao thang 11")
+        #expect(FinderEditing.pasted("\n") == "")
+        #expect(FinderEditing.pasted(String(repeating: "a", count: 500)).count == 100)
+    }
+
+    @Test func selectAllThenTypeOrErase() {
+        let typed = model("bao cao")
+        typed.selectAll()
+        #expect(typed.isAllSelected)
+        typed.type("x")
+        #expect(typed.query == "x")
+        #expect(!typed.isAllSelected)
+        for erase in [typed.backspace, typed.deleteWord, { typed.type(" ") }] {
+            typed.type("two words")
+            typed.selectAll()
+            erase()
+            #expect(typed.query == "")
+            #expect(!typed.isAllSelected)
+        }
+        typed.selectAll()
+        #expect(!typed.isAllSelected)
+    }
+
+    @Test func switchingListsDropsTheSelection() {
+        let typed = model("abc")
+        typed.selectAll()
+        typed.setMode(.tabs)
+        #expect(!typed.isAllSelected)
+        #expect(typed.query == "abc")
+    }
+
+    @Test func theOtherKeyOfTheSameKindIsNotARelease() {
+        var tracker = FinderHoldTracker()
+        let right: UInt64 = 0x40 | 0x80000
+        #expect(tracker.flagsChanged(right, key: .rightOption) == .pressed)
+        #expect(tracker.flagsChanged(0x60 | 0x80000, key: .rightOption) == .disturbed)
+        #expect(tracker.flagsChanged(right, key: .rightOption) == .none)
+        #expect(tracker.flagsChanged(0, key: .rightOption) == .released)
     }
 }

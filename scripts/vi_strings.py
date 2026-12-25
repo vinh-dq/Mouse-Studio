@@ -4,6 +4,8 @@ Keys are the English texts exactly as they appear in the code ("%@" / "%lld" sta
 import os, re, sys
 T = {
 'General':'Chung',
+'Select all, copy, cut and paste the typed text':'Chọn tất cả, sao chép, cắt và dán chữ đã gõ',
+'Erase the last word, or everything typed':'Xóa từ cuối, hoặc xóa hết chữ đã gõ',
 'Buttons':'Nút chuột',
 'Scrolling':'Cuộn',
 'Apps':'Ứng dụng',

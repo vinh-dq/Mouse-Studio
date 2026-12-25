@@ -161,6 +161,8 @@ Windows are cards with a picture each, grouped by desktop from the top down. Cho
 | Key | What it does |
 |---|---|
 | letters | Filter by app name and window title |
+| ⌘A · ⌘C · ⌘X · ⌘V | Select all, copy, cut, paste the typed text |
+| ⌫ · ⌥⌫ · ⌘⌫ | Erase a character · the last word · everything |
 | ← → ↑ ↓ | Choose a window (or move the pointer over one) |
 | ⇥ | Switch between windows and browser tabs |
 | ⌘W (in the tabs) | Close the chosen tab |
@@ -168,6 +170,8 @@ Windows are cards with a picture each, grouped by desktop from the top down. Cho
 | ⌘W · ⌘M | Close · minimize the chosen window |
 | ⌘Q · ⌘H | Quit · hide its app |
 | ↩ · esc | Switch right away · cancel |
+
+While you hold the key that opened the list, it doesn't count as a modifier: ⌫ still erases one character. For ⌥⌫, ⌘A and the like, use the ⌥ or ⌘ on the other side.
 
 Letting go of the key switches only if you typed, chose or looked at a window; otherwise the list just closes.
 Pictures of the windows need **Screen Recording** access; without it the list shows app icons. Mouse Studio only reads

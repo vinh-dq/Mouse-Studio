@@ -25,7 +25,8 @@ struct FinderHoldTracker {
             return .pressed
         }
         guard isHeld else { return .none }
-        if keyIsDown { return otherInput() }
+        // Still down, but no longer alone: even the other key of the same kind (for ⌥⌫) is not a release.
+        if raw & key.deviceBit != 0 { return otherInput() }
         isHeld = false
         isDisturbed = false
         return .released
