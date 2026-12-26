@@ -166,7 +166,7 @@ Phím đang giữ để mở danh sách không được tính là phím bổ tr�
 
 Thả phím chỉ chuyển cửa sổ khi bạn đã gõ, đã chọn hoặc đang xem nhanh; nếu không, danh sách chỉ đóng lại.
 Ảnh xem trước cần quyền **Ghi màn hình**; không có quyền này, danh sách hiện biểu tượng ứng dụng. Mouse Studio chỉ đọc tiêu đề
-và chụp ảnh khi danh sách đang mở. Cửa sổ ở màn hình nền khác chỉ hiện khi đã cho phép Ghi màn hình.
+và chụp ảnh khi danh sách đang mở; ảnh chụp gần nhất được giữ trong bộ nhớ (không ghi ra đĩa) để lần mở sau hiện ngay. Cửa sổ ở màn hình nền khác chỉ hiện khi đã cho phép Ghi màn hình.
 Bạn cũng có thể mở danh sách bằng một nút chuột bất kỳ: thêm cử chỉ và chọn **Tìm cửa sổ**.
 
 **Các màn hình nền.** Khi có nhiều hơn một màn hình nền (hoặc nhiều màn hình), danh sách được gom theo từng màn hình nền, xếp

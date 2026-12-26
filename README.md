@@ -175,7 +175,7 @@ While you hold the key that opened the list, it doesn't count as a modifier: ⌫
 
 Letting go of the key switches only if you typed, chose or looked at a window; otherwise the list just closes.
 Pictures of the windows need **Screen Recording** access; without it the list shows app icons. Mouse Studio only reads
-titles and takes the pictures while the list is open. Windows on other desktops are listed when Screen Recording is allowed.
+titles and takes the pictures while the list is open; the last pictures stay in memory (never on disk) so the next opening shows them at once. Windows on other desktops are listed when Screen Recording is allowed.
 You can also open the list with any mouse button: add a gesture and choose **Find Window**.
 
 **Desktops.** With more than one desktop (or display), the list is grouped by desktop in Mission Control's order, one under

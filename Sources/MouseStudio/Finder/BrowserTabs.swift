@@ -597,7 +597,10 @@ enum WindowLocator {
             let frame = CGRect(x: rect["X"] ?? 0, y: rect["Y"] ?? 0, width: rect["Width"] ?? 0, height: rect["Height"] ?? 0)
             if close(frame, bounds) { candidates.append(number) }
         }
-        let chosen = candidates.first { hint != nil && Int($0) == hint } ?? candidates.first
+        // A closed window the browser still holds can have the same edges: one that is really there comes first.
+        let live = candidates.filter { SkyLight.isOrderedIn($0) != false }
+        let pool = live.isEmpty ? candidates : live
+        let chosen = pool.first { hint != nil && Int($0) == hint } ?? pool.first
         return chosen.map { Target(windowID: $0, element: nil, isMinimized: false) }
     }
 

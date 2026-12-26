@@ -26,15 +26,18 @@ enum WindowCatalog {
         let lock = NSLock()
         var found: [WindowItem] = []
         // Apps are asked at the same time, so one that is not answering delays the list by at most the timeout.
+        var unanswered: Set<pid_t> = []
         DispatchQueue.concurrentPerform(iterations: apps.count) { index in
             let items = windows(of: apps[index])
-            lock.withLock { found += items }
+            lock.withLock {
+                if let items { found += items } else { unanswered.insert(apps[index].processIdentifier) }
+            }
         }
 
         if includeOtherSpaces {
             let known = Set(found.compactMap(\.windowID))
             let byPID = Dictionary(uniqueKeysWithValues: apps.map { ($0.processIdentifier, $0) })
-            found += otherSpaceWindows(excluding: known, apps: byPID)
+            found += otherSpaceWindows(excluding: known, apps: byPID, unanswered: unanswered)
         }
 
         let rank = Dictionary(appOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
@@ -67,12 +70,13 @@ enum WindowCatalog {
         return order
     }
 
-    private static func windows(of app: NSRunningApplication) -> [WindowItem] {
+    /// Nil when the app did not answer.
+    private static func windows(of app: NSRunningApplication) -> [WindowItem]? {
         let pid = app.processIdentifier
         let axApp = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
-              let elements = value as? [AXUIElement] else { return [] }
+              let elements = value as? [AXUIElement] else { return nil }
         let name = app.localizedName ?? app.bundleIdentifier ?? "App"
         var result: [WindowItem] = []
         for (index, element) in elements.enumerated() {
@@ -131,7 +135,7 @@ enum WindowCatalog {
     }
 
     /// Windows that are not on this desktop. The window server only gives their titles to apps that may record the screen.
-    private static func otherSpaceWindows(excluding known: Set<CGWindowID>, apps: [pid_t: NSRunningApplication]) -> [WindowItem] {
+    private static func otherSpaceWindows(excluding known: Set<CGWindowID>, apps: [pid_t: NSRunningApplication], unanswered: Set<pid_t>) -> [WindowItem] {
         guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         var result: [WindowItem] = []
         for info in list {
@@ -142,7 +146,9 @@ enum WindowCatalog {
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t, let app = apps[pid],
                   let title = info[kCGWindowName as String] as? String, !title.isEmpty,
                   let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
-                  (bounds["Width"] ?? 0) >= 120, (bounds["Height"] ?? 0) >= 80 else { continue }
+                  (bounds["Width"] ?? 0) >= 120, (bounds["Height"] ?? 0) >= 80,
+                  // Not one the user has closed. Accessibility listed none of these (unless the app did not answer).
+                  !isClosed(orderedIn: SkyLight.isOrderedIn(number), isAppHidden: app.isHidden, inAccessibility: unanswered.contains(pid)) else { continue }
             result.append(WindowItem(
                 id: "w\(number)",
                 pid: pid,
@@ -161,6 +167,12 @@ enum WindowCatalog {
         return result
     }
 
+    /// A window the app has closed but still holds: the window server no longer shows it anywhere, and it is not one
+    /// that is merely minimized or hidden (Accessibility lists those, and a hidden app says so).
+    static func isClosed(orderedIn: Bool?, isAppHidden: Bool, inAccessibility: Bool) -> Bool {
+        orderedIn == false && !isAppHidden && !inAccessibility
+    }
+
     private static func attribute<Value>(_ element: AXUIElement, _ name: String) -> Value? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
@@ -174,6 +186,8 @@ enum WindowActions {
     /// focus back as the list closed), it is asked for again. What happened goes into the finder's log.
     static func focus(_ item: WindowItem) {
         DispatchQueue.global(qos: .userInitiated).async {
+            // Closed since the list was made: there is nothing to switch to, so the app is opened again.
+            if reopenIfClosed(item) { return }
             perform(item)
             guard let windowID = item.windowID, item.tab == nil else { return }
             for attempt in 1...2 {
@@ -186,6 +200,23 @@ enum WindowActions {
                 perform(item)
             }
         }
+    }
+
+    /// Asks the app to open again, as a click on its Dock icon does, when the chosen window has been closed.
+    private static func reopenIfClosed(_ item: WindowItem) -> Bool {
+        guard item.tab == nil, !item.isMinimized, let windowID = item.windowID,
+              let app = NSRunningApplication(processIdentifier: item.pid) else { return false }
+        // While the app is hidden all its windows are out of sight, closed or not: show it first, then look.
+        if item.isAppHidden {
+            app.unhide()
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        guard WindowCatalog.isClosed(orderedIn: SkyLight.isOrderedIn(windowID), isAppHidden: false,
+                                     inAccessibility: axWindow(pid: item.pid, windowID: windowID) != nil),
+              let url = app.bundleURL else { return false }
+        FinderLog.shared.note("focus: window was closed; opening the app again")
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        return true
     }
 
     /// The window server lists windows front to back: the first ordinary window on screen is the one in front.
