@@ -8,7 +8,7 @@ struct DevicesView: View {
     private let refresh = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: "Devices", subtitle: "Give a mouse its own settings.") {
             PermissionBanner()
             SettingsGroup(
                 title: "Your Mice",

@@ -25,7 +25,8 @@ struct KeyboardView: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: "Keyboard", subtitle: "Switch off the Mac's own keyboard while you use another.") {
+            KeyboardLockGuide(shortcut: store.config.keyboardLock.shortcut.display)
             if lock.needsInputMonitoring {
                 InputMonitoringBanner(lock: lock)
             }

@@ -10,7 +10,7 @@ struct GeneralView: View {
     @LocalState private var restartNeeded = false
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: "General", subtitle: "Turn Mouse Studio on and set the basics.") {
             SettingsGroup(footer: "Turning this off hands your mouse back to macOS immediately.") {
                 HStack(spacing: 14) {
                     IconTile(symbol: "computermouse.fill", tint: model.statusColor, size: 44)

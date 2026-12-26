@@ -26,6 +26,10 @@ struct ScrollingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            PageHeader(title: "Scrolling", subtitle: "Scroll smoothly, the way round you are used to.")
+                .frame(maxWidth: Theme.pageWidth)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
             PillPicker(items: Page.allCases, title: { $0.rawValue }, symbol: { $0.symbol }, selection: page)
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
@@ -48,6 +52,7 @@ struct ScrollingView: View {
     // MARK: - Mouse wheel
 
     @ViewBuilder private var wheelPage: some View {
+        WheelGuide(smooth: store.config.wheel.smooth, reversed: store.config.wheel.reverseVertical)
         SettingsGroup(title: "Feel") {
             ToggleRow(title: "Smooth scrolling", detail: "Glides each notch to a stop, like a Trackpad.", isOn: store.binding(\.wheel.smooth))
             SettingsDivider()
@@ -81,6 +86,7 @@ struct ScrollingView: View {
 
     @ViewBuilder private var dragPage: some View {
         let triggers = store.config.rules.filter { $0.action == .dragScroll }
+        DragScrollGuide(reversed: store.config.scroll.invertDirection)
         SettingsGroup(title: "Triggers", footer: "Hold the button and move the mouse, like two fingers on a Trackpad. Flick and let go to keep gliding.") {
             ForEach(Array(triggers.enumerated()), id: \.element.id) { index, rule in
                 if index > 0 { SettingsDivider() }
@@ -148,6 +154,7 @@ struct ScrollingView: View {
     // MARK: - Spaces
 
     @ViewBuilder private var spacesPage: some View {
+        SpacesGuide()
         SettingsGroup(title: "Spaces & Mission Control", footer: "How far the desktops move for each bit of mouse movement. Lower is slower and gentler.") {
             SliderRow(title: "Speed", value: store.binding(\.swipe.speed), range: SwipeSettings.speedRange, format: "%.0f%%", scale: 100)
         }

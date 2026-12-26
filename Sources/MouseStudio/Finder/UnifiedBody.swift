@@ -445,7 +445,7 @@ private struct DesktopSection: View {
                     .foregroundStyle(listed > 0 ? Color.white : Color.secondary)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(listed > 0 ? AnyShapeStyle(FinderStyle.accentFill) : AnyShapeStyle(FinderStyle.shadow.opacity(0.08))))
+                    .background(Capsule().fill(listed > 0 ? AnyShapeStyle(FinderStyle.ink) : AnyShapeStyle(FinderStyle.shadow.opacity(0.08))))
                     .lineLimit(1)
             } else {
                 Text(countText(listed: listed))
