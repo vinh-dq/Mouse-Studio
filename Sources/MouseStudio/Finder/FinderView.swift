@@ -438,12 +438,11 @@ struct FilterBar: View {
     var body: some View {
         HStack(spacing: 10) {
             if !model.recents.isEmpty {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     Image(systemName: "clock")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(FinderStyle.accent)
-                        .padding(.trailing, 4)
-                    ForEach(model.recents) { RecentButton(model: model, item: $0) }
+                        ForEach(model.recents) { RecentButton(model: model, item: $0) }
                 }
                 Rectangle().fill(FinderStyle.hair.opacity(1.5)).frame(width: 1, height: 24)
             }
@@ -619,14 +618,14 @@ private struct RecentButton: View {
                 .frame(height: 34)
                 .finderSurface(cornerRadius: 17)
             } else {
-                PictureTile(image: model.picture(for: item), icon: item.icon, tint: AppTint.color(for: item), cornerRadius: 8)
-                    .frame(width: 48, height: 30)
+                PictureTile(image: model.picture(for: item), icon: item.icon, tint: AppTint.color(for: item), cornerRadius: 10)
+                    .frame(width: 72, height: 44)
                     .padding(2)
-                    .finderSurface(cornerRadius: 10)
+                    .finderSurface(cornerRadius: 12)
                     .overlay(alignment: .bottomTrailing) {
                         // With no picture the tile is the icon itself.
                         if model.picture(for: item) != nil {
-                            AppIconView(icon: item.icon, size: 18).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).offset(x: 4, y: 4)
+                            AppIconView(icon: item.icon, size: 24).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).offset(x: 4, y: 4)
                         }
                     }
             }

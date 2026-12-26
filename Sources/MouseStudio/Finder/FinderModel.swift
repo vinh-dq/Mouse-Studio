@@ -12,7 +12,7 @@ enum FinderMetrics {
     static let searchHeight: CGFloat = 82
     static let footerHeight: CGFloat = 36
     /// The row of recent windows and filter chips under the search line.
-    static let filterHeight: CGFloat = 56
+    static let filterHeight: CGFloat = 60
     static let noticeHeight: CGFloat = 36
     static let emptyHeight: CGFloat = 170
     static let cornerRadius: CGFloat = 38
