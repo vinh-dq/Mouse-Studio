@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class CardDrag: ObservableObject {
     /// The coordinate space of the desktops, as far as they are in view.
-    static let space = "desktops"
+    nonisolated static let space = "desktops"
 
     @Published private(set) var item: WindowItem?
     @Published private(set) var point = CGPoint.zero
@@ -15,6 +15,10 @@ final class CardDrag: ObservableObject {
     @Published private(set) var edge = 0
     /// Where each column is, and how wide the view of them is. Not published: they change while scrolling.
     private var frames: [String: CGRect] = [:]
+    /// Where each desktop's tile in the map is.
+    /// How far down the columns reach; the map of desktops is below them.
+    var columnsHeight: CGFloat = 0
+    private var mapFrames: [String: CGRect] = [:]
     var width: CGFloat = 0
     var height: CGFloat = 0
     /// Cancelled (by Esc) with the button still down: the rest of that drag is not listened to.
@@ -40,7 +44,8 @@ final class CardDrag: ObservableObject {
     func move(to point: CGPoint) {
         self.point = point
         retarget()
-        let side = width <= 0 ? 0 : (point.x < Self.edgeWidth ? -1 : (point.x > width - Self.edgeWidth ? 1 : 0))
+        // Only beside the columns: over the map below, the desktops stay still.
+        let side = width <= 0 || (columnsHeight > 0 && point.y > columnsHeight) ? 0 : (point.x < Self.edgeWidth ? -1 : (point.x > width - Self.edgeWidth ? 1 : 0))
         if side != edge { edge = side }
     }
 
@@ -60,7 +65,19 @@ final class CardDrag: ObservableObject {
             .min { abs(frames[columns[$0]]!.minX) < abs(frames[columns[$1]]!.minX) }
     }
 
+    func setMapFrame(_ frame: CGRect, of column: String) {
+        mapFrames[column] = frame
+    }
+
+    func removeMapFrame(of column: String) {
+        mapFrames[column] = nil
+    }
+
     private func retarget() {
+        if let tile = mapFrames.first(where: { $0.value.contains(point) })?.key {
+            if tile != target { target = tile }
+            return
+        }
         // Only across counts: a column is as tall as its cards, but its whole strip is where it is dropped.
         let found = frames.first { point.x >= $0.value.minX && point.x < $0.value.maxX && point.y >= $0.value.minY }?.key
         // Let go outside the desktops, on any side, is a change of mind.
@@ -150,7 +167,7 @@ struct DragGhost: View {
             .padding(8)
             .frame(width: 168)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.96)))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(FinderStyle.accent.opacity(0.9), lineWidth: 2))
             .shadow(color: FinderStyle.shadow.opacity(0.35), radius: 14, y: 8)
             .rotationEffect(.degrees(-2))
             .position(drag.point)
@@ -172,8 +189,8 @@ struct DropHighlight: View {
             case .nothing:
                 EmptyView()
             case .accept:
-                shape.fill(Color.accentColor.opacity(0.10))
-                    .overlay(shape.strokeBorder(Color.accentColor, lineWidth: 3))
+                shape.fill(FinderStyle.accent.opacity(0.10))
+                    .overlay(shape.strokeBorder(FinderStyle.accent, lineWidth: 3))
                     .allowsHitTesting(false)
             case .refuse:
                 shape.fill(Color.red.opacity(0.07))

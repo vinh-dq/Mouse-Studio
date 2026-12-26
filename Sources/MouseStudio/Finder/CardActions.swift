@@ -1,9 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// What can be done to a window from its card, in the order of the panel's tiles (three to a row).
+/// What can be done to a window from its card.
 enum CardAction: CaseIterable {
     case go, minimize, hide, close, closeOthers, quit
+
+    /// The ones on the bar, left to right. Going to the window has no button: a click on the card (or ↩) does that.
+    static let tiles: [CardAction] = [.minimize, .hide, .close, .closeOthers, .quit]
 
     /// The same app's other windows in the list, which "Close others" closes.
     static func others(of item: WindowItem, in items: [WindowItem]) -> [WindowItem] {
@@ -41,12 +44,8 @@ enum CardAction: CaseIterable {
 
     var tint: Color {
         switch self {
-        case .go: Color(nsColor: .systemBlue)
-        case .minimize: Color(nsColor: .systemYellow)
-        case .hide: Color(nsColor: .systemIndigo)
-        case .close: Color(nsColor: .systemOrange)
-        case .closeOthers: Color(nsColor: .systemPink)
-        case .quit: Color(nsColor: .systemRed)
+        case .closeOthers, .quit: Color(red: 0.89, green: 0.24, blue: 0.22)
+        default: FinderStyle.accent
         }
     }
 
@@ -54,11 +53,32 @@ enum CardAction: CaseIterable {
         switch self {
         case .go: String(localized: "Go to")
         case .minimize: String(localized: "Minimize")
+        case .hide: String(localized: "Hide")
+        case .close: String(localized: "Close")
+        case .closeOthers: String(localized: "Close others")
+        case .quit: String(localized: "Quit app")
+        }
+    }
+
+    /// What a second click will do, in full.
+    func confirmation(others count: Int) -> String {
+        switch self {
+        case .closeOthers: String(localized: "Click again: close \(count)")
+        default: String(localized: "Quit the app?")
+        }
+    }
+
+    /// The whole of what it does, for a resting pointer.
+    var help: String {
+        let name = switch self {
+        case .go: String(localized: "Go to")
+        case .minimize: String(localized: "Minimize")
         case .hide: String(localized: "Hide app")
         case .close: String(localized: "Close window")
         case .closeOthers: String(localized: "Close others")
         case .quit: String(localized: "Quit app")
         }
+        return shortcut.map { "\(name)  \($0)" } ?? name
     }
 
     var shortcut: String? {
@@ -73,7 +93,8 @@ enum CardAction: CaseIterable {
     }
 }
 
-/// The open panel: the window it is for, where that window's card is, and which tile the keyboard is on.
+/// The open bar: the window it is for, where that window's card is, and which button is lit. With none lit (`go`, which
+/// has no button) ↩ goes to the window.
 struct CardActionPanelState: Equatable {
     var itemID: String
     var anchor: CGRect
@@ -81,18 +102,22 @@ struct CardActionPanelState: Equatable {
     /// Chosen once, waiting to be chosen again.
     var armed: CardAction?
 
-    static let size = CGSize(width: 234, height: 150)
+    /// About how much room the bar takes, to keep it inside the view.
+    static let size = CGSize(width: 440, height: 34)
 
-    /// Over the card, kept inside the view.
+    /// Just under the card, or over it when there is no room below: never on the card itself, where the pointer that
+    /// asked for the bar is resting and the next click or ↩ would hit a button unread. Kept inside the view.
     static func position(for anchor: CGRect, in bounds: CGSize) -> CGPoint {
         func clamp(_ value: CGFloat, _ half: CGFloat, _ length: CGFloat) -> CGFloat {
             length <= 2 * half + 12 ? length / 2 : min(max(value, half + 6), length - half - 6)
         }
-        return CGPoint(x: clamp(anchor.midX, size.width / 2, bounds.width), y: clamp(anchor.midY, size.height / 2, bounds.height))
+        let below = anchor.maxY + 6 + size.height / 2
+        let y = below + size.height / 2 <= bounds.height ? below : anchor.minY - 6 - size.height / 2
+        return CGPoint(x: clamp(anchor.midX, size.width / 2, bounds.width), y: clamp(y, size.height / 2, bounds.height))
     }
 }
 
-/// The panel that opens on a right-click: the window at the top, its actions as coloured tiles below.
+/// The bar that opens on a right-click, over the card: one row of actions.
 struct CardActionPanel: View {
     let item: WindowItem
     let items: [WindowItem]
@@ -100,38 +125,26 @@ struct CardActionPanel: View {
     let choose: (CardAction) -> Void
     /// The pointer and the arrow keys move the one highlight, so ↩ always does what is lit.
     let point: (CardAction) -> Void
+    let leave: (CardAction) -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        VStack(spacing: 8) {
-            HStack(spacing: 7) {
-                AppIconView(icon: item.icon, size: 18)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(item.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                    Text(item.subtitle).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
-                ForEach(CardAction.allCases, id: \.self) { action in
-                    ActionTile(
-                        action: action, isEnabled: action.isAvailable(for: item, among: items),
-                        isFocused: state.focus == action, isArmed: state.armed == action,
-                        count: action == .closeOthers ? CardAction.others(of: item, in: items).count : 0,
-                        point: { point(action) }, choose: { choose(action) }
-                    )
-                }
+        HStack(spacing: 0) {
+            ForEach(CardAction.tiles, id: \.self) { action in
+                ActionTile(
+                    action: action, isEnabled: action.isAvailable(for: item, among: items),
+                    isFocused: state.focus == action, isArmed: state.armed == action,
+                    count: action == .closeOthers ? CardAction.others(of: item, in: items).count : 0,
+                    app: item.appName,
+                    point: { point(action) }, leave: { leave(action) }, choose: { choose(action) }
+                )
             }
         }
-        .padding(9)
-        .frame(width: CardActionPanelState.size.width, height: CardActionPanelState.size.height)
-        .background(shape.fill(Color.white.opacity(0.9)))
-        .background(.regularMaterial, in: shape)
-        .overlay(shape.strokeBorder(FinderStyle.rim(), lineWidth: 1))
-        .shadow(color: FinderStyle.shadow.opacity(0.28), radius: 16, y: 8)
-        // A click on the panel itself is not a click beside it.
-        .contentShape(shape)
+        .padding(4)
+        .softShadow(cornerRadius: 17, blur: 12, y: 6, color: FinderStyle.shadow.opacity(0.3))
+        .background(Capsule().fill(Color.white))
+        .fixedSize()
+        // A click on the bar itself is not a click beside it.
+        .contentShape(Capsule())
         .onTapGesture {}
     }
 }
@@ -142,43 +155,43 @@ private struct ActionTile: View {
     let isFocused: Bool
     let isArmed: Bool
     let count: Int
+    let app: String
     let point: () -> Void
+    let leave: () -> Void
     let choose: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         let lit = isEnabled && (isFocused || isArmed)
-        VStack(spacing: 3) {
+        HStack(spacing: 4) {
             Image(systemName: isArmed ? "checkmark" : action.symbol)
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(lit ? Color.white : action.tint)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(lit ? action.tint : action.tint.opacity(0.14)))
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 && !isArmed {
-                        Text("\(count)").font(.system(size: 9, weight: .bold).monospacedDigit()).foregroundStyle(.white)
-                            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                            .background(Capsule().fill(action.tint)).offset(x: 5, y: -3)
-                    }
-                }
-            Text(isArmed ? String(localized: "Click again") : action.title)
-                .font(.system(size: 9.5, weight: .medium))
+                .frame(width: 12)
+            Text(isArmed ? action.confirmation(others: count) : action.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(lit ? Color.white : (action.tint == FinderStyle.accent ? Color.primary : action.tint))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            if count > 0 && !isArmed {
+                Text("\(count)").font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .foregroundStyle(lit ? Color.white : action.tint)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 5)
-        .help(action.shortcut ?? "")
-        .background(shape.fill(lit ? action.tint.opacity(0.13) : Color.primary.opacity(0.035)))
-        .overlay(shape.strokeBorder(lit ? action.tint.opacity(0.5) : Color.clear, lineWidth: 1.5))
-        .scaleEffect(lit ? 1.04 : 1)
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(Capsule().fill(lit ? action.tint : Color.clear))
         .opacity(isEnabled ? 1 : 0.32)
-        .contentShape(shape)
-        .onContinuousHover { phase in if case .active = phase, isEnabled, !isFocused { point() } }
+        .contentShape(Capsule())
+        .help(action == .closeOthers ? String(localized: "Close the other \(count) windows of \(app)") : action.help)
+        .onContinuousHover { phase in
+            switch phase {
+            case .active: if isEnabled, !isFocused { point() }
+            case .ended: leave()
+            }
+        }
         .onTapGesture { if isEnabled { choose() } }
-        .animation(.snappy(duration: 0.14), value: lit)
+        .animation(.easeOut(duration: 0.12), value: lit)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isArmed ? String(localized: "Click again") : action.title)
+        .accessibilityLabel(isArmed ? action.confirmation(others: count) : action.title)
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -191,14 +204,13 @@ struct CardActionLayer: View {
         GeometryReader { proxy in
             ZStack {
                 if let state = model.actionPanel, let item = model.windowItems.first(where: { $0.id == state.itemID }) {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .fill(Color(red: 0.1, green: 0.12, blue: 0.2).opacity(0.13))
-                        .padding(.horizontal, FinderMetrics.bodyPadding - 4)
+                    Rectangle()
+                        .fill(Color(red: 0.1, green: 0.12, blue: 0.2).opacity(0.11))
                         .contentShape(Rectangle())
                         .onTapGesture { model.closeActions() }
                         .transition(.opacity)
                     CardActionPanel(item: item, items: model.windowItems, state: state,
-                                    choose: { model.choose($0) }, point: { model.pointAtAction($0) })
+                                    choose: { model.choose($0) }, point: { model.pointerMovedOverActions($0) }, leave: { model.leaveAction($0) })
                         .position(CardActionPanelState.position(for: state.anchor, in: proxy.size))
                         .transition(.scale(scale: 0.86).combined(with: .opacity))
                 }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -612,9 +613,11 @@ struct CardActionTests {
         model.choose(.minimize)
         model.choose(.closeOthers)
         #expect(done().isEmpty && model.actionPanel != nil)
+        #expect(model.actionPanel?.focus == .go)   // nothing lit: ↩ goes to the window
         model.moveActionFocus(dx: 1, dy: 0)   // past "Minimize" to "Hide"
         #expect(model.actionPanel?.focus == .hide)
-        model.moveActionFocus(dx: 0, dy: 1)
+        model.moveActionFocus(dx: 1, dy: 0)
+        model.moveActionFocus(dx: 1, dy: 0)   // past "Others", there being none
         #expect(model.actionPanel?.focus == .quit)
     }
 
@@ -627,10 +630,80 @@ struct CardActionTests {
         #expect(model.actionPanel == nil)
     }
 
-    @Test func thePanelStaysInsideTheView() {
+    @Test func theBarSitsBesideItsCardNeverOnIt() {
         let bounds = CGSize(width: 1500, height: 500)
-        let corner = CardActionPanelState.position(for: CGRect(x: 1480, y: 0, width: 20, height: 20), in: bounds)
-        #expect(corner == CGPoint(x: 1500 - 117 - 6, y: 75 + 6))
-        #expect(CardActionPanelState.position(for: .zero, in: CGSize(width: 1500, height: 140)).y == 70)
+        let card = CGRect(x: 600, y: 100, width: 220, height: 160)
+        #expect(CardActionPanelState.position(for: card, in: bounds) == CGPoint(x: 710, y: 283))
+        // No room below: above.
+        #expect(CardActionPanelState.position(for: card.offsetBy(dx: 0, dy: 220), in: bounds) == CGPoint(x: 710, y: 297))
+        #expect(CardActionPanelState.position(for: CGRect(x: 1480, y: 0, width: 20, height: 20), in: bounds).x == 1274)
+    }
+
+    @Test func leavingAButtonLeavesNothingLit() {
+        let (model, done) = opened([window(1, pid: 1), window(2, pid: 2)])
+        model.pointAtAction(.close)
+        model.leaveAction(.close)
+        #expect(model.actionPanel?.focus == .go && done().isEmpty)
+    }
+}
+
+@Suite("The desktop map and the card preview")
+@MainActor
+struct DesktopMapTests {
+    @Test("A second display's desktops stand a divider further on")
+    func tileOffsets() {
+        let tile = DesktopMap.tile.width + DesktopMap.gap
+        let offsets = DesktopMap.offsets(startsDisplay: [false, false, true])
+        #expect(offsets == [0, tile, 2 * tile + DesktopMap.divider + DesktopMap.gap])
+    }
+
+    @Test("The preview is centred on its card and kept inside the view")
+    func previewOrigin() {
+        let size = CGSize(width: 300, height: 250), bounds = CGSize(width: 1000, height: 600)
+        #expect(CardPreviewLayer.origin(for: CGRect(x: 400, y: 200, width: 200, height: 120), size: size, in: bounds) == CGPoint(x: 350, y: 186))
+        #expect(CardPreviewLayer.origin(for: CGRect(x: 0, y: 0, width: 100, height: 80), size: size, in: bounds) == CGPoint(x: 6, y: 6))
+        #expect(CardPreviewLayer.origin(for: CGRect(x: 900, y: 550, width: 100, height: 80), size: size, in: bounds) == CGPoint(x: 694, y: 344))
+    }
+}
+
+@Suite("When the larger picture shows")
+@MainActor
+struct CardPreviewTests {
+    private func window(_ n: Int) -> WindowItem {
+        WindowItem(id: "w\(n)", pid: pid_t(n), windowID: CGWindowID(n), appName: "App", bundleID: nil, title: "T\(n)",
+                   isMinimized: false, isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil, icon: nil)
+    }
+
+    private func opened() -> FinderModel {
+        let model = FinderModel()
+        model.begin(items: [window(1), window(2), window(3)], releaseKey: nil, showsPictures: false)
+        return model
+    }
+
+    @Test("Only pointing brings it; the arrow keys and leaving take it away")
+    func followsThePointerOnly() {
+        let model = opened()
+        #expect(model.previewID == nil)
+        model.move(1)
+        model.moveSide(1)
+        model.moveRow(1)
+        #expect(model.previewID == nil && model.selected != nil)
+        #expect(!model.selectedByPointer)
+    }
+
+    @Test("A pointer resting where the bar opens lights no button")
+    func restingPointer() {
+        let model = opened()
+        model.openActions(for: window(1), at: .zero)
+        model.pointerMovedOverActions(.close, at: NSEvent.mouseLocation)
+        #expect(model.actionPanel?.focus == .go)
+        model.pointerMovedOverActions(.close, at: CGPoint(x: NSEvent.mouseLocation.x + 40, y: NSEvent.mouseLocation.y))
+        #expect(model.actionPanel?.focus == .close)
+    }
+
+    @Test("A card that is already large has none")
+    func largeCards() {
+        #expect(CardPreviewLayer.isWorthShowing(over: CGRect(x: 0, y: 0, width: 225, height: 160)))
+        #expect(!CardPreviewLayer.isWorthShowing(over: CGRect(x: 0, y: 0, width: 440, height: 290)))
     }
 }

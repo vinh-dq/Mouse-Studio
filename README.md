@@ -36,7 +36,7 @@ keeps everything on your Mac. The only thing it can send out is a website's name
 | **Zoom with the wheel** | Hold a button (or ⌘) and turn the wheel to pinch-zoom in Preview, Photos, Maps, browsers and more. |
 | **Keys while scrolling** | ⇧ scrolls sideways, ⌘ zooms, ⌃ scrolls faster, ⌥ scrolls precisely (all changeable). |
 | **Leave some apps alone** | Turn Mouse Studio off in games, remote desktops and virtual machines. |
-| **Find Windows** | Hold Right Option, type part of a window's title, let go to jump there. Glass list with previews. |
+| **Find Windows** | Hold Right Option, type part of a window's title, let go to jump there. A clean list with previews. |
 | **Find Tabs** | Press ⇥ in the list (or use the tabs shortcut) to search the tabs of Safari, Chrome and other Chromium browsers, and jump to the exact tab. |
 | **Keyboard lock** | Switch off the Mac's own keyboard so an external keyboard can rest on top of it, or to wipe it clean. The external keyboard, mouse and trackpad keep working. |
 | **Per-mouse settings** | Switch Mouse Studio off for one mouse, or give it its own speed and Drag Scroll settings. |
@@ -144,7 +144,7 @@ How far the desktops move for each bit of mouse movement. Lower is slower and ge
 ### Windows
 <img src="docs/images/windows.png" width="440" align="right" alt="Windows tab">
 
-Hold **Right Option** (or Left Option, Right Command, Right Control: your choice) for a quarter of a second and a glass list of every open window appears.
+Hold **Right Option** (or Left Option, Right Command, Right Control: your choice) for a quarter of a second and a list of every open window appears.
 Or record a **shortcut** that opens the list and keeps it open: type, press ↩ to switch, esc to close.
 Type part of an app name or a title (accents don't matter: `cua so` finds “Cửa sổ”), then let go of the key to switch.
 A quick tap, or any other key pressed sooner, still belongs to your app.
@@ -154,7 +154,7 @@ A quick tap, or any other key pressed sooner, still belongs to your app.
 <img src="docs/images/finder-search.png" width="640" alt="The window list, filtered by typing">
 
 Each window shows which desktop (and display) it is on. The letters you typed are highlighted, and the windows you pick for a text move up next time (switch it off with **Remember my choices**).
-Windows are cards with a picture each, grouped by desktop from the top down. Choose the **Card size** (large, medium or small, 4 to 6 to a row) in **Windows → Look**. The name of the chosen card is always shown in full along the bottom.
+Windows are cards with a picture each, grouped by desktop in columns, side by side. Choose the **Card size** (large, medium or small, 4 to 6 to a row) in **Windows → Look**. Rest on a card (or move to it with the arrows) and it grows in place, with its whole title (not with Large cards, which are big enough).
 
 <img src="docs/images/finder-cards.png" width="640" alt="The window list as cards">
 
@@ -178,8 +178,9 @@ Pictures of the windows need **Screen Recording** access; without it the list sh
 titles and takes the pictures while the list is open; the last pictures stay in memory (never on disk) so the next opening shows them at once. Windows on other desktops are listed when Screen Recording is allowed.
 You can also open the list with any mouse button: add a gesture and choose **Find Window**.
 
-**Desktops.** With more than one desktop (or display), the list is grouped by desktop in Mission Control's order, one under
-the other, and a row of chips at the top jumps to each. In the tabs list a desktop holds your browser windows with their
+**Desktops.** With more than one desktop (or display), the list is grouped by desktop in Mission Control's order, three
+columns in view. A map of all desktops under them shows the apps on each: click one to bring it into view, or drop a
+window on it. In the tabs list a desktop holds your browser windows with their
 tabs. Names are shown whole, over up to two lines. When you type, what doesn't match fades but stays in view, and a desktop
 with nothing listed shrinks to its title. A browser window's desktop is found from where the window is on screen; one that
 can't be matched is listed first, under "Unknown desktop", and a minimized one under "Minimized or hidden".
@@ -194,8 +195,8 @@ the desktops are seen to slide past. It needs
 Control (they are by default). Full screen, minimized, hidden and "all desktops" windows stay where they are. The card you moved stands first on its new desktop, marked "Just moved", while the other cards keep their places; it stays first until you use that window. This relies
 on private macOS calls, so a macOS update can break it.
 
-**Actions on a window.** Right-click a card (or Control-click it, or press ⌘K on the chosen one) for a small panel: go to the
-window, minimize it, hide its app, close it, close the app's other windows, or quit the app. Choose with the mouse, or with
+**Actions on a window.** Right-click a card (or Control-click it, or press Space on the chosen one while nothing is typed, ⌘K at any time) for a small bar under the
+card: minimize the window, hide its app, close it, close the app's other windows, or quit the app. Choose with the mouse, or with
 the arrow keys and ↩. Anything that takes more than that one window has to be chosen twice. It works for windows on other
 desktops without going there.
 
@@ -213,7 +214,7 @@ Pick the way that suits you; they never get in each other's way:
 | Press the **tabs shortcut** (record it in Windows → Find Tabs) | Opens the list straight on the tabs. Press it again to close, or from the windows list to switch to the tabs. |
 
 Holding the key and the windows shortcut open only the windows; pressing the windows shortcut again closes the list. The two shortcuts must be different. The hold key has its own switch in **Windows → Find Windows**: turning it off leaves both shortcuts working.
-Tabs are grouped by browser window (the window you are in first), the current tab of each window is marked with a dot, and the list opens on the tab you are in.
+Tabs are grouped by browser window (the window you are in first), the current tab of each window is marked with a blue bar, and the list opens on the tab you are in.
 While you type, the best matches come first across all windows; the search looks at the title **and** the address (`docs sheets`, `github pulls`).
 <img src="docs/images/finder-tabs-search.png" width="640" alt="The tab list, filtered by typing">
 

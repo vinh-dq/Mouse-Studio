@@ -1,25 +1,23 @@
 import SwiftUI
 
-/// The look of the finder: milky glass for the sheet, soft white tiles lifted off it by a wide, faint shadow.
+/// The look of the finder: white surfaces on a pale ground, lifted by soft shadows, with one blue.
 enum FinderStyle {
+    /// The sheet the white surfaces stand on: they are told apart by tone and a soft shadow, not by outlines.
+    static let ground = Color(red: 0.933, green: 0.941, blue: 0.957)
+    /// The one colour of the popup: where you are, what is chosen, what can be pressed.
+    static let accent = Color(red: 0.039, green: 0.478, blue: 1)
+    static let accentDeep = Color(red: 0.02, green: 0.376, blue: 0.84)
+    static let accentSoft = Color(red: 0.91, green: 0.949, blue: 1)
+    static let sub = Color(red: 0.51, green: 0.525, blue: 0.56)
+    static let hair = Color(red: 0.086, green: 0.125, blue: 0.235).opacity(0.085)
+    static let soft = shadow.opacity(0.075)
     /// The blue-grey every shadow is tinted with, so they read as one light source.
     static let shadow = Color(red: 0.12, green: 0.16, blue: 0.31)
-    /// Three whites only, so the blocks read as one family: the veil over the glass, the surfaces on it (pills, trays),
-    /// and the tiles on those.
-    static let veil = 0.62
-    static let surface = 0.34
-    static let tile = 0.52
-    static let edge = 0.8
-
     /// The rim of every surface: bright where the light hits (top), fading to a hint at the bottom, so panels, pills and
     /// tiles look like lit glass instead of flat white cut-outs.
     static func rim(_ strength: Double = 1) -> LinearGradient {
         LinearGradient(colors: [Color.white.opacity(min(1, 0.98 * strength)), Color.white.opacity(0.42 * strength)], startPoint: .top, endPoint: .bottom)
     }
-
-    /// Charcoal for what is switched on (a tab, a filter): it stands out without adding a colour. The popup is always
-    /// light, and blue is kept for the ring of the chosen window.
-    static let ink = Color(red: 0.29, green: 0.29, blue: 0.31)
 }
 
 /// A soft shadow drawn once, as a stretchable picture, and then only moved about. A live blurred `.shadow` is
@@ -90,45 +88,11 @@ extension View {
         background { SoftShadow(cornerRadius: cornerRadius, blur: blur, y: y, color: color) }
     }
 
-    /// The sheet of the finder: a blurred material under a white veil, so it is milky and the text stays easy to read over
-    /// any picture. (Not `glassEffect`: Liquid Glass keeps the GPU at 60-80% for as long as the popup is open and made
-    /// scrolling drop frames; a material costs about a quarter of that.)
-    func finderGlass(cornerRadius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .background(shape.fill(Color.white.opacity(FinderStyle.veil)))
-            .background(.thinMaterial, in: shape)
-            .overlay(shape.strokeBorder(FinderStyle.rim(0.8), lineWidth: 1))
-            // A faint grey line outside, so the edge shows over a white page too.
-            .overlay(shape.inset(by: -0.5).strokeBorder(FinderStyle.shadow.opacity(0.10), lineWidth: 0.5))
-    }
-
-    /// A floating pill, as the search line and the footer are: milky white, a white edge, a soft shadow.
-    func finderPill() -> some View {
+    /// A white surface on the sheet: a column, a chip, the search line.
+    func finderSurface(cornerRadius: CGFloat, fill: Color = .white, shadow: Color = FinderStyle.soft) -> some View {
         self
-            .softShadow(cornerRadius: 28, blur: 12, y: 7, color: FinderStyle.shadow.opacity(0.14))
-            .background(Capsule().fill(LinearGradient(colors: [Color.white.opacity(FinderStyle.surface + 0.12), Color.white.opacity(FinderStyle.surface)], startPoint: .top, endPoint: .bottom)))
-            .overlay(Capsule().strokeBorder(FinderStyle.rim(), lineWidth: 1))
-    }
-
-    /// A tile (a window, a tab): white, with a white edge and a soft shadow. Chosen, it is ringed in blue with a
-    /// blue glow underneath.
-    func finderTile(cornerRadius: CGFloat, isSelected: Bool = false, isMatch: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .softShadow(cornerRadius: cornerRadius, blur: 9, y: 7, color: FinderStyle.shadow.opacity(isSelected ? 0.22 : 0.14))
-            .background(shape.fill(LinearGradient(colors: [Color.white.opacity(isMatch ? 0.9 : FinderStyle.tile + 0.14), Color.white.opacity(isMatch ? 0.74 : FinderStyle.tile)], startPoint: .top, endPoint: .bottom)))
-            .overlay {
-                if isSelected {
-                    shape.strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
-                    shape.inset(by: -3).strokeBorder(Color.accentColor.opacity(0.13), lineWidth: 3)
-                } else if isMatch {
-                    // Listed by what was typed (or the chosen filter): a light blue edge, so the matches stand out.
-                    shape.strokeBorder(FinderStyle.ink.opacity(0.4), lineWidth: 1.2)
-                } else {
-                    shape.strokeBorder(FinderStyle.rim(), lineWidth: 1)
-                }
-            }
+            .softShadow(cornerRadius: cornerRadius, blur: 9, y: 4, color: shadow)
+            .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fill))
     }
 }
 
@@ -157,7 +121,8 @@ struct FinderView: View {
         }
         .frame(width: model.panelWidth, height: model.contentHeight)
         .clipShape(shape)
-        .finderGlass(cornerRadius: FinderMetrics.cornerRadius)
+        .background(shape.fill(FinderStyle.ground))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
         .softShadow(cornerRadius: FinderMetrics.cornerRadius, blur: FinderMetrics.shadowRadius, y: FinderMetrics.shadowOffset, color: FinderStyle.shadow.opacity(0.22))
         .softShadow(cornerRadius: FinderMetrics.cornerRadius, blur: 6, y: 2, color: FinderStyle.shadow.opacity(0.08))
         .padding(FinderMetrics.inset)
@@ -167,6 +132,24 @@ struct FinderView: View {
         .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.contentHeight)
         .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.panelWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The window takes every click over its whole frame, so those beside the sheet close the popup here.
+        .background(OutsideClick { [model] in model.onDismiss?() })
+    }
+}
+
+/// The see-through room round the sheet: a click there closes the popup.
+private struct OutsideClick: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> ClickView { ClickView() }
+
+    func updateNSView(_ view: ClickView, context: Context) { view.action = action }
+
+    final class ClickView: NSView {
+        var action: (() -> Void)?
+        override func mouseDown(with event: NSEvent) { action?() }
+        override func rightMouseDown(with event: NSEvent) { action?() }
+        override func otherMouseDown(with event: NSEvent) { action?() }
     }
 }
 
@@ -178,20 +161,20 @@ private struct SearchHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(FinderStyle.sub)
             ZStack(alignment: .leading) {
                 if model.query.isEmpty {
                     Text(model.mode == .tabs ? "Type to find a tab" : "Type to find a window")
-                        .font(.system(size: 22, weight: .light))
+                        .font(.system(size: 19))
                         .foregroundStyle(.tertiary)
                 }
                 HStack(spacing: 1) {
                     Text(model.query)
-                        .font(.system(size: 22))
+                        .font(.system(size: 19))
                         .lineLimit(1)
                         .truncationMode(.head)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(model.isAllSelected ? 0.3 : 0)))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(FinderStyle.accent.opacity(model.isAllSelected ? 0.3 : 0)))
                     // As in a text field, no caret while the text is selected.
                     Caret().opacity(model.isAllSelected ? 0 : 1)
                 }
@@ -199,22 +182,22 @@ private struct SearchHeader: View {
             Spacer(minLength: 8)
             if model.tabsEnabled { ModeSwitch(model: model) }
             Text("\(model.results.count)")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(FinderStyle.accentDeep)
                 .padding(.horizontal, 10)
-                .frame(minWidth: 32, minHeight: 26)
-                .background(Capsule().fill(FinderStyle.shadow.opacity(0.07)))
+                .frame(minWidth: 36, minHeight: 30)
+                .background(Capsule().fill(FinderStyle.accentSoft))
                 .contentTransition(.numericText())
                 .animation(.snappy(duration: 0.2), value: model.results.count)
         }
         .padding(.leading, 22)
-        .padding(.trailing, 14)
-        .frame(height: 56)
-        .finderPill()
-        // Typing: a soft blue rim and glow, so the search line reads as the live one.
-        .overlay(Capsule().strokeBorder(FinderStyle.ink.opacity(model.query.isEmpty ? 0 : 0.45), lineWidth: 1.05))
+        .padding(.trailing, 10)
+        .frame(height: 54)
+        .finderSurface(cornerRadius: 27)
+        // Typing: a blue rim, so the search line reads as the live one.
+        .overlay(Capsule().strokeBorder(model.query.isEmpty ? Color(red: 0.894, green: 0.925, blue: 0.973) : FinderStyle.accent.opacity(0.5), lineWidth: 1))
         .animation(.easeOut(duration: 0.15), value: model.query.isEmpty)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, FinderMetrics.bodyPadding)
         .padding(.top, 14)
         .padding(.bottom, 12)
         .frame(height: FinderMetrics.searchHeight)
@@ -228,8 +211,8 @@ private struct Caret: View {
         TimelineView(.periodic(from: .now, by: 0.53)) { context in
             let on = reduceMotion || Int(context.date.timeIntervalSinceReferenceDate / 0.53) % 2 == 0
             Capsule()
-                .fill(Color.accentColor)
-                .frame(width: 2, height: 24)
+                .fill(FinderStyle.accent)
+                .frame(width: 2, height: 22)
                 .opacity(on ? 1 : 0)
         }
     }
@@ -239,9 +222,12 @@ struct Thumbnail: View {
     let item: WindowItem
     let image: NSImage?
     let showsPicture: Bool
+    /// Fills its frame (a card: no margin round the picture, the top of a tall window is what shows), or shows all of it.
+    var fills = false
+    var cornerRadius: CGFloat = 10
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack(alignment: .bottomLeading) {
             shape.fill(Color(white: 0.94))
             // No picture (yet): the app's icon on a wash of its colour, so windows of different apps still look apart.
@@ -249,29 +235,21 @@ struct Thumbnail: View {
                 shape.fill(LinearGradient(colors: [AppTint.color(for: item).opacity(0.30), AppTint.color(for: item).opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .padding(5)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let icon = item.icon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .frame(width: 24, height: 24)
-                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-                        .padding(6)
+                if fills {
+                    Color.clear.overlay(alignment: .top) { Image(nsImage: image).resizable().scaledToFill() }.clipped()
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if let icon = item.icon {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
                     .opacity(showsPicture ? 0.45 : 1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .overlay(alignment: .topTrailing) { badges.padding(5) }
-        .overlay(shape.strokeBorder(FinderStyle.shadow.opacity(0.12), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(FinderStyle.shadow.opacity(0.08), lineWidth: 0.5))
         .clipShape(shape)
     }
 
@@ -344,7 +322,7 @@ enum Highlight {
         for offset in positions.sorted() where indices.indices.contains(offset) {
             let index = indices[offset]
             let next = text.characters.index(after: index)
-            text[index..<next].foregroundColor = .accentColor
+            text[index..<next].foregroundColor = FinderStyle.accent
             text[index..<next].inlinePresentationIntent = .stronglyEmphasized
         }
         return text
@@ -360,57 +338,45 @@ extension WindowItem {
 
 // MARK: - Hints
 
-/// The chosen window (or tab) in full on the left, the keys on the right: one floating pill.
+/// The keys, on one quiet line.
 private struct FooterBar: View {
     @ObservedObject var model: FinderModel
 
     var body: some View {
-        HStack(spacing: 14) {
-            if let item = model.selected {
-                SelectionInfoBar(
-                    item: item, picture: model.picture(for: item), showsPicture: model.showsPictures,
-                    favicon: item.tab.flatMap { $0.isPrivate ? nil : model.favicons[$0.host] }
-                )
+        HStack(spacing: 22) {
+            if model.mode == .windows, let releaseKey = model.releaseKey {
+                Hint(key: releaseKey, text: "Release to switch")
             } else {
-                Spacer(minLength: 0)
+                Hint(key: "↩", text: "Switch")
             }
-            HStack(spacing: 14) {
-                if model.mode == .windows, let releaseKey = model.releaseKey {
-                    Hint(keys: [releaseKey], text: "Release to switch")
-                } else {
-                    Hint(keys: ["↩"], text: "Switch")
-                }
-                Hint(keys: ["↑", "↓", "←", "→"], text: "Select")
-                if model.canMoveWindows && model.mode == .windows && !model.overview.isFlat { Hint(keys: ["Drag"], text: "Move") }
-                if model.mode == .windows { Hint(keys: ["⌘K"], text: "Actions") }
-                Hint(keys: ["⌘W"], text: "Close")
-                if model.tabsEnabled { Hint(keys: ["⇥"], text: model.mode == .tabs ? "Windows" : "Tabs") }
-                Hint(keys: ["esc"], text: "Cancel")
+            if model.mode == .windows {
+                Hint(key: model.query.isEmpty ? "space" : "⌘K", text: "Actions")
+            } else {
+                Hint(key: "⌘W", text: "Close tab")
             }
-            .layoutPriority(1)
+            if model.tabsEnabled { Hint(key: "⇥", text: model.mode == .tabs ? "Windows" : "Tabs") }
+            Hint(key: "esc", text: "Close")
+            if model.canMoveWindows && model.mode == .windows && !model.overview.isFlat { Hint(key: String(localized: "Drag"), text: "Move") }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 16)
-        .frame(height: 64)
-        .finderPill()
-        .padding(.horizontal, 18)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
         .frame(height: FinderMetrics.footerHeight)
     }
 }
 
 private struct Hint: View {
-    let keys: [String]
+    let key: String
     let text: LocalizedStringKey
 
     var body: some View {
-        HStack(spacing: 5) {
-            Text(keys.joined(separator: " "))
-                .font(.system(size: 11.5, weight: .semibold))
+        HStack(spacing: 7) {
+            Text(key)
+                .font(.system(size: 10.5, weight: .bold))
+                .padding(.horizontal, 6)
+                .frame(minWidth: 28, minHeight: 18)
+                .finderSurface(cornerRadius: 7, shadow: FinderStyle.shadow.opacity(0.14))
             Text(text)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(FinderStyle.sub)
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -439,7 +405,7 @@ struct Keycap: View {
 struct PictureTile: View {
     let image: NSImage?
     let icon: NSImage?
-    var tint: Color = .accentColor
+    var tint: Color = FinderStyle.accent
     var cornerRadius: CGFloat = 8
 
     var body: some View {
@@ -474,16 +440,16 @@ struct FilterBar: View {
             if !model.recents.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "clock")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(FinderStyle.accent)
                         .padding(.trailing, 4)
                     ForEach(model.recents) { RecentButton(model: model, item: $0) }
                 }
-                Rectangle().fill(FinderStyle.shadow.opacity(0.12)).frame(width: 1, height: 28)
+                Rectangle().fill(FinderStyle.hair.opacity(1.5)).frame(width: 1, height: 24)
             }
             // Room above and below for the chips' shadows, which the clipping would cut off.
             ChipRail(height: FinderMetrics.filterHeight) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     ForEach(model.chips) { ChipButton(model: model, chip: $0) }
                 }
                 .padding(.vertical, 9)
@@ -491,7 +457,7 @@ struct FilterBar: View {
             }
             .id(model.mode)
         }
-        .padding(.horizontal, 26)
+        .padding(.horizontal, FinderMetrics.bodyPadding + 6)
         .frame(height: FinderMetrics.filterHeight)
     }
 }
@@ -603,30 +569,28 @@ private struct ChipButton: View {
         HStack(spacing: 6) {
             Group {
                 if model.mode == .tabs {
-                    SiteTile(host: chip.key, size: 24, image: model.favicons[chip.key])
+                    SiteTile(host: chip.key, size: 20, image: model.favicons[chip.key])
                 } else if let icon = chip.icon {
                     Image(nsImage: icon).resizable().interpolation(.high)
                 } else {
                     Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 24, height: 24)
+            .frame(width: 20, height: 20)
             Text(chip.label)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12.5, weight: .semibold))
                 .lineLimit(1)
                 .frame(maxWidth: 150)
                 .fixedSize()
             Text("\(chip.count)")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(isOn ? Color.white.opacity(0.8) : Color.secondary)
+                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(isOn ? Color.white : FinderStyle.accent)
         }
         .foregroundStyle(isOn ? Color.white : Color.primary)
-        .padding(.leading, 6)
-        .padding(.trailing, 12)
-        .frame(height: 36)
-        .softShadow(cornerRadius: 18, blur: 6, y: 3, color: FinderStyle.shadow.opacity(isOn ? 0.22 : 0.10))
-        .background(Capsule().fill(isOn ? AnyShapeStyle(FinderStyle.ink) : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.5)], startPoint: .top, endPoint: .bottom))))
-        .overlay(Capsule().strokeBorder(isOn ? AnyShapeStyle(FinderStyle.ink) : AnyShapeStyle(FinderStyle.rim()), lineWidth: 1))
+        .padding(.leading, 8)
+        .padding(.trailing, 13)
+        .frame(height: 34)
+        .finderSurface(cornerRadius: 17, fill: isOn ? FinderStyle.accent : .white)
         .opacity(model.chip != nil && !isOn ? 0.5 : 1)
         .contentShape(Capsule())
         .onTapGesture { model.toggleChip(chip.key) }
@@ -646,18 +610,30 @@ private struct RecentButton: View {
     var body: some View {
         Group {
             if let tab = item.tab {
-                SiteTile(host: tab.host, size: 40, isPrivate: tab.isPrivate, image: tab.isPrivate ? nil : model.favicons[tab.host])
-            } else if let icon = item.icon {
-                Image(nsImage: icon).resizable().interpolation(.high).frame(width: 40, height: 40)
-                    .shadow(color: FinderStyle.shadow.opacity(0.25), radius: 3, y: 2)
+                HStack(spacing: 7) {
+                    SiteTile(host: tab.host, size: 20, isPrivate: tab.isPrivate, image: tab.isPrivate ? nil : model.favicons[tab.host])
+                    Text(item.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).frame(maxWidth: 86).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 7)
+                .padding(.trailing, 12)
+                .frame(height: 34)
+                .finderSurface(cornerRadius: 17)
             } else {
-                Image(systemName: "macwindow").resizable().scaledToFit().foregroundStyle(.secondary).frame(width: 40, height: 40)
+                PictureTile(image: model.picture(for: item), icon: item.icon, tint: AppTint.color(for: item), cornerRadius: 8)
+                    .frame(width: 48, height: 30)
+                    .padding(2)
+                    .finderSurface(cornerRadius: 10)
+                    .overlay(alignment: .bottomTrailing) {
+                        // With no picture the tile is the icon itself.
+                        if model.picture(for: item) != nil {
+                            AppIconView(icon: item.icon, size: 18).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).offset(x: 4, y: 4)
+                        }
+                    }
             }
         }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(hovering ? 0.85 : 0)))
-        .scaleEffect(hovering ? 1.04 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .offset(y: hovering ? -2 : 0)
+        .animation(.easeOut(duration: 0.14), value: hovering)
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.onCommitItem?(item) }
         .overlay(alignment: .topLeading) {
@@ -722,7 +698,7 @@ private struct ModeSwitch: View {
             segment(.tabs, title: "Tabs", symbol: "square.on.square")
         }
         .padding(3)
-        .background(Capsule().fill(FinderStyle.shadow.opacity(0.07)))
+        .background(Capsule().fill(FinderStyle.accentSoft))
         .animation(.snappy(duration: 0.22), value: model.mode)
     }
 
@@ -733,13 +709,13 @@ private struct ModeSwitch: View {
                 Image(systemName: symbol).font(.system(size: 10.5, weight: .medium))
                 Text(title).font(.system(size: 12, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            .foregroundStyle(isSelected ? Color.white : FinderStyle.accentDeep)
             .padding(.horizontal, 13)
             .frame(height: 28)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(FinderStyle.ink)
+                        .fill(FinderStyle.accent)
                         .shadow(color: FinderStyle.shadow.opacity(0.2), radius: 5, y: 2)
                         .matchedGeometryEffect(id: "pill", in: pill)
                 }
@@ -834,7 +810,7 @@ private struct NoticeBar: View {
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(FinderStyle.accent)
             }
         }
         .padding(.horizontal, 20)

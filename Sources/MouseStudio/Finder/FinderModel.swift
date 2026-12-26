@@ -10,40 +10,42 @@ enum FinderMetrics {
     static let panelWidth: CGFloat = 1600
     /// The search pill with its room around it, and the footer pill (the chosen window and the keys) with its.
     static let searchHeight: CGFloat = 82
-    static let footerHeight: CGFloat = 84
+    static let footerHeight: CGFloat = 36
     /// The row of recent windows and filter chips under the search line.
     static let filterHeight: CGFloat = 56
     static let noticeHeight: CGFloat = 36
     static let emptyHeight: CGFloat = 170
-    static let cornerRadius: CGFloat = 36
+    static let cornerRadius: CGFloat = 38
     /// The least the scrolling body is ever made, so a list of a few windows doesn't look cramped.
     static let minBody: CGFloat = 250
     /// How tall the scrolling body is, on a screen with room; the list is this tall however few windows or tabs it holds.
     static let bodyHeight: CGFloat = 780
 
-    static let bodyPadding: CGFloat = 20
+    static let bodyPadding: CGFloat = 14
     static let cardGap: CGFloat = 12
-    static let cardPadding: CGFloat = 7
+    /// The map of desktops under the columns.
+    static let mapHeight: CGFloat = 76
+    static let cardPadding: CGFloat = 0
     /// Two lines of a name and a line for the app.
     static let cardTitleHeight: CGFloat = 52
     /// With desktops side by side the cards are narrow: smaller type and three lines, so more of a long title shows.
-    static let compactTitleHeight: CGFloat = 36
+    static let compactTitleHeight: CGFloat = 23
     static let sectionHeader: CGFloat = 42
     static let displayLabel: CGFloat = 28
     static let sectionGap: CGFloat = 8
 
     // Tabs: a browser window holds its tabs, three to a row.
     static let tabColumns = 3
-    static let tabHeight: CGFloat = 50
+    static let tabHeight: CGFloat = 54
     static let tabGap: CGFloat = 6
     static let tabGroupHeader: CGFloat = 32
     static let tabGroupPadding: CGFloat = 8
 
     // Desktops stand side by side, this many in view at once; more are reached by scrolling sideways.
     static let visibleDesktops = 3
-    static let desktopGap: CGFloat = 20
+    static let desktopGap: CGFloat = 14
     /// Room inside a desktop's column, around its cards.
-    static let desktopPadding: CGFloat = 18
+    static let desktopPadding: CGFloat = 14
 
     static func width(available: CGFloat) -> CGFloat { min(panelWidth, available) }
 
@@ -163,6 +165,8 @@ final class FinderModel: ObservableObject {
     var onCommit: ((Int) -> Void)?
     /// A click on a window or tab, which may be one the typed text has faded (not in `results`).
     var onCommitItem: ((WindowItem) -> Void)?
+    /// A click beside the sheet.
+    var onDismiss: (() -> Void)?
     /// A click on "Windows" or "Tabs" in the search line.
     var onSetMode: ((FinderMode) -> Void)?
     /// Extra score for windows the user has picked before for what they typed.
@@ -192,6 +196,32 @@ final class FinderModel: ObservableObject {
         return rows.flatMap { $0 }.compactMap { byID[$0] }
     }
 
+    // MARK: The larger picture
+
+    /// The window shown larger: the one under the pointer. Apart from the selection, which stays when the pointer goes
+    /// away, and which the arrow keys move without showing anything larger.
+    @Published private(set) var previewID: String?
+
+    /// An arrow key moved the choice: nothing stays larger, and cards sliding under the pointer where it rests now are
+    /// not the pointer choosing them.
+    private func keysTookOver() {
+        endPreview()
+        lastHoverPoint = NSEvent.mouseLocation
+    }
+
+    /// Whether the choice was made by pointing: then nothing is scrolled to it, as it is where the pointer is.
+    private(set) var selectedByPointer = false
+
+    /// The pointer left a card.
+    func unhover(_ id: String) {
+        if previewID == id { previewID = nil }
+    }
+
+    /// The desktops are being scrolled, or something else has the eye.
+    func endPreview() {
+        if previewID != nil { previewID = nil }
+    }
+
     // MARK: Actions on a card
 
     /// The panel a right-click opens on a window's card; nil when closed.
@@ -207,6 +237,15 @@ final class FinderModel: ObservableObject {
         cardFrames[id] ?? CGRect(x: drag.width / 2, y: drag.height / 2, width: 0, height: 0)
     }
 
+    /// Where the pointer was when the bar opened: until it moves, the button it happens to be over is not chosen.
+    private var actionPointer: CGPoint?
+
+    func pointerMovedOverActions(_ action: CardAction, at location: CGPoint = NSEvent.mouseLocation) {
+        if let start = actionPointer, hypot(location.x - start.x, location.y - start.y) <= 3 { return }
+        actionPointer = nil
+        pointAtAction(action)
+    }
+
     var actionItem: WindowItem? { actionPanel.flatMap { state in windowItems.first { $0.id == state.itemID } } }
 
     func openActions(for item: WindowItem, at anchor: CGRect) {
@@ -214,6 +253,8 @@ final class FinderModel: ObservableObject {
         onActionsOpened?()
         interacted = true
         select(item.id)
+        previewID = nil
+        actionPointer = NSEvent.mouseLocation
         actionPanel = CardActionPanelState(itemID: item.id, anchor: anchor)
     }
 
@@ -240,16 +281,23 @@ final class FinderModel: ObservableObject {
         if state.armed != action { actionPanel?.armed = nil }
     }
 
-    /// Arrow keys over the tiles, three to a row, stepping past the ones that don't apply.
+    /// The pointer left a button: nothing stays lit under a pointer that has gone elsewhere (a choice waiting to be
+    /// confirmed does).
+    func leaveAction(_ action: CardAction) {
+        guard let state = actionPanel, state.focus == action, state.armed != action else { return }
+        actionPanel?.focus = .go
+    }
+
+    /// Left and right along the bar, stepping past the ones that don't apply. With nothing lit yet, the first arrow
+    /// lights the button at that end.
     func moveActionFocus(dx: Int, dy: Int) {
-        guard let state = actionPanel, let item = actionItem, var index = CardAction.allCases.firstIndex(of: state.focus) else { return }
-        let all = CardAction.allCases
-        while true {
-            let column = index % 3 + dx, row = index / 3 + dy
-            guard (0..<3).contains(column), (0..<all.count / 3).contains(row) else { return }
-            index = row * 3 + column
-            if all[index].isAvailable(for: item, among: windowItems) { break }
-        }
+        guard dx != 0, let state = actionPanel, let item = actionItem else { return }
+        let all = CardAction.tiles
+        var index = all.firstIndex(of: state.focus) ?? (dx > 0 ? -1 : all.count)
+        repeat {
+            index += dx
+            guard all.indices.contains(index) else { return }
+        } while !all[index].isAvailable(for: item, among: windowItems)
         actionPanel?.focus = all[index]
         actionPanel?.armed = nil
     }
@@ -258,6 +306,7 @@ final class FinderModel: ObservableObject {
 
     /// The card was picked up and moved. False when this window can't be dragged (the reason is shown).
     func dragChanged(_ item: WindowItem, to point: CGPoint) {
+        endPreview()
         guard !drag.isCancelled else { return }
         if drag.isActive { return drag.move(to: point) }
         closeActions()
@@ -396,6 +445,7 @@ final class FinderModel: ObservableObject {
         query = ""
         isAllSelected = false
         interacted = false
+        previewID = nil
         // Pictures from the last opening are shown until new ones arrive; those of closed windows are let go.
         if !showsPictures {
             thumbnails = [:]
@@ -583,6 +633,7 @@ final class FinderModel: ObservableObject {
 
     /// Left and right: the next or previous window in the order they are drawn, skipping the ones the text doesn't list.
     func move(_ step: Int) {
+        keysTookOver()
         let order = listedInViewOrder()
         guard !order.isEmpty else { return }
         let current = selected.flatMap { item in order.firstIndex(of: item.id) } ?? 0
@@ -592,6 +643,7 @@ final class FinderModel: ObservableObject {
     /// Left and right: along the row, then on into the next desktop (to the row nearest the same height). At the very
     /// end it goes on through the list one window at a time, wrapping round.
     func moveSide(_ step: Int) {
+        keysTookOver()
         guard let id = selected?.id else { return }
         let listed = Set(listedInViewOrder())
         guard let place = locate(id) else { return }
@@ -616,6 +668,7 @@ final class FinderModel: ObservableObject {
     /// Up and down: the nearest listed window in the rows above or below, in the same column if there is one. It stays
     /// within its desktop.
     func moveRow(_ direction: Int) {
+        keysTookOver()
         guard let id = selected?.id else { return }
         let listed = Set(listedInViewOrder())
         guard let place = locate(id) else { return }
@@ -653,8 +706,10 @@ final class FinderModel: ObservableObject {
         let now = NSEvent.mouseLocation
         guard hypot(now.x - lastHoverPoint.x, now.y - lastHoverPoint.y) > 2 else { return }
         lastHoverPoint = now
+        if previewID != item.id { previewID = item.id }
         guard item.id != selected?.id else { return }
         select(item.id)
+        selectedByPointer = true
     }
 
     private var lastHoverPoint = CGPoint.zero
@@ -688,6 +743,7 @@ final class FinderModel: ObservableObject {
 
     func select(_ id: String) {
         guard let index = results.firstIndex(where: { $0.id == id }) else { return }
+        selectedByPointer = false
         selection = index
         interacted = true
     }
@@ -811,6 +867,7 @@ final class FinderModel: ObservableObject {
     }
 
     private func refilter(keeping id: String?, nearIndex: Int? = nil) {
+        previewID = nil
         let typed = query
         let booster = boosterFor?(typed)
         let boost = self.boost

@@ -18,6 +18,9 @@ final class FinderPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
         isOpaque = false
         backgroundColor = .clear
+        // Set outright, so the see-through window takes every click over its frame: left to itself it lets clicks fall
+        // through to the app behind once something (the card preview) is drawn over the sheet.
+        ignoresMouseEvents = false
         hasShadow = false
         // One look, always light: the glass, the white tiles and the shadows are drawn for it.
         appearance = NSAppearance(named: .aqua)
@@ -76,6 +79,7 @@ final class WindowFinder {
     var recentTabURLs: [String] = []
     private let focusTracker = WindowFocusTracker()
     private var clickMonitor: Any?
+    private var scrollMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
     private let thumbnailer = WindowThumbnailer()
     private var prepareTask: Task<Void, Never>?
@@ -115,6 +119,7 @@ final class WindowFinder {
         }
         model.onCommit = { [unowned self] index in commit(index: index) }
         model.onCommitItem = { [unowned self] item in commit(item: item) }
+        model.onDismiss = { [unowned self] in close() }
         model.onSetMode = { [unowned self] mode in mode == .tabs ? showTabs() : showWindows() }
         model.canMoveWindows = MacDesktopSystem.isSupported
         // Once a card is picked up, letting go of the key that opened the list must not switch windows.
@@ -381,6 +386,13 @@ final class WindowFinder {
         releaseSwitches = true
         DispatchQueue.main.async { [model] in model.isVisible = true }
 
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [model] event in
+            MainActor.assumeIsolated {
+                model.endPreview()
+                model.closeActions()
+            }
+            return event
+        }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.close() }
         }
@@ -561,6 +573,8 @@ final class WindowFinder {
         thumbnailTask?.cancel()
         // What could be captured is read again at the next opening: windows come and go in between.
         prepareTask = nil
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         model.isVisible = false
@@ -671,7 +685,7 @@ final class WindowFinder {
         // With the actions of a card open, the keys go to them.
         if model.actionPanel != nil {
             switch event.keyCode {
-            case 53: model.closeActions(); return true
+            case 53, 49: model.closeActions(); return true
             case 36, 76: model.choose(model.actionPanel?.focus ?? .go); return true
             case 123: model.moveActionFocus(dx: -1, dy: 0); return true
             case 124: model.moveActionFocus(dx: 1, dy: 0); return true
@@ -693,7 +707,9 @@ final class WindowFinder {
             // Anything else is typing again.
             model.closeActions()
         }
-        if command, event.charactersIgnoringModifiers?.lowercased() == "k", model.mode == .windows {
+        // Space opens them too while nothing is typed (a search never starts with one).
+        let space = event.keyCode == 49 && flags.isDisjoint(with: [.command, .option, .control]) && model.query.isEmpty
+        if space || (command && event.charactersIgnoringModifiers?.lowercased() == "k"), model.mode == .windows {
             if let item = model.selected { model.openActions(for: item, at: model.cardFrame(of: item.id)) }
             return true
         }
@@ -841,7 +857,7 @@ final class WindowFinder {
             .compactMap { item in item.windowID.map { (item.id, $0) } }
         let thumbnailer = self.thumbnailer
         let preparing = prepareTask
-        let width = max(model.cardWidth, 220)
+        let width = max(model.cardWidth, CardPreviewLayer.width)
         thumbnailTask = Task { [weak self] in
             if let preparing { await preparing.value } else { await thumbnailer.prepare() }
             var index = 0
@@ -863,4 +879,3 @@ final class WindowFinder {
         }
     }
 }
-

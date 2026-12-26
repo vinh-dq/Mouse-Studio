@@ -3,6 +3,17 @@
 Keys are the English texts exactly as they appear in the code ("%@" / "%lld" stand for interpolations)."""
 import os, re, sys
 T = {
+'Click again: close %lld':'Bấm lần nữa: đóng %lld',
+'Quit the app?':'Thoát app?',
+'Close the other %lld windows of %@':'Đóng %lld cửa sổ còn lại của %@',
+'Hide':'Ẩn',
+'Others':'Cái khác',
+'Quit':'Thoát',
+'Here':'Đang ở đây',
+'Current window':'Cửa sổ hiện tại',
+'Drop a window here':'Thả cửa sổ vào đây',
+'No browser window':'Không có cửa sổ trình duyệt',
+'Close tab':'Đóng tab',
 'General':'Chung',
 'Select all, copy, cut and paste the typed text':'Chọn tất cả, sao chép, cắt và dán chữ đã gõ',
 'Erase the last word, or everything typed':'Xóa từ cuối, hoặc xóa hết chữ đã gõ',
