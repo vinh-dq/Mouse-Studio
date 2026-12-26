@@ -119,8 +119,8 @@ extension FinderDemo {
 
     /// Desktops 1 to 3 and one full-screen app, as Mission Control would list them. The made-up windows sit on 1, 2 and the last.
     static let demoSpaces: [SpaceColumnInfo] = [
-        SpaceColumnInfo(key: SpaceKey(display: 1, id: 101), number: 1, isVisible: false),
-        SpaceColumnInfo(key: SpaceKey(display: 1, id: 102), number: 2, isVisible: true),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 101), number: 1, isVisible: true),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 102), number: 2, isVisible: false),
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 103), number: 3, isVisible: false),
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 104), number: nil, isVisible: false),
     ]

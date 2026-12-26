@@ -55,6 +55,9 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
 
         // A demo copy (screenshots) never touches the mouse or the permission prompts.
+        #if DEBUG
+        if FinderDemo.isActive { status = store.config.isEnabled ? .running : .off }
+        #endif
         guard !FinderDemo.isActive else { return }
         observeSystemEvents()
         reconcile()
@@ -157,6 +160,10 @@ final class AppModel: ObservableObject {
 
     /// Connected mice, mice seen in recent events and mice that already have a profile, newest activity first.
     func knownDevices() -> [DeviceInfo] {
+        // Screenshots show a made-up mouse, never the ones plugged in.
+        #if DEBUG
+        if FinderDemo.isActive { return [DeviceInfo(key: "046d:b034", name: "MX Master 3S")] }
+        #endif
         var result = engine.recentDevices()
         for device in DeviceIdentity.connectedPointingDevices() where !result.contains(where: { $0.key == device.key }) {
             result.append(device)

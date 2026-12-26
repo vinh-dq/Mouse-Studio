@@ -29,7 +29,10 @@ struct DevicesView: View {
                 }
             }
         }
-        .onAppear { devices = model.knownDevices() }
+        .onAppear {
+            devices = model.knownDevices()
+            if FinderDemo.isActive { expanded = Set(devices.prefix(1).map(\.key)) }
+        }
         .onReceive(refresh) { _ in
             let latest = model.knownDevices()
             if latest != devices { devices = latest }

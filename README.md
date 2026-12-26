@@ -151,10 +151,12 @@ A quick tap, or any other key pressed sooner, still belongs to your app.
 
 <br clear="all">
 
+<img src="docs/images/finder-guide.gif" width="640" alt="Animation: find a window, drag it to another desktop, act on it, search tabs">
+
 <img src="docs/images/finder-search.png" width="640" alt="The window list, filtered by typing">
 
 Each window shows which desktop (and display) it is on. The letters you typed are highlighted, and the windows you pick for a text move up next time (switch it off with **Remember my choices**).
-Windows are cards with a picture each, grouped by desktop in columns, side by side. Choose the **Card size** (large, medium or small, 4 to 6 to a row) in **Windows → Look**. Rest on a card (or move to it with the arrows) and it grows in place, with its whole title (not with Large cards, which are big enough).
+Windows are cards with a picture each, grouped by desktop in columns, side by side. Choose the **Card size** (large, medium or small: 1 to 3 to a row in each desktop) in **Windows → Look**. Rest the pointer on a card and it grows in place, with its whole title (not with Large cards, which are big enough).
 
 <img src="docs/images/finder-cards.png" width="640" alt="The window list as cards">
 
@@ -169,6 +171,7 @@ Windows are cards with a picture each, grouped by desktop in columns, side by si
 | Space | Quick look at the chosen window (when nothing is typed) |
 | ⌘W · ⌘M | Close · minimize the chosen window |
 | ⌘Q · ⌘H | Quit · hide its app |
+| Space (nothing typed) · ⌘K | Actions on the chosen window |
 | ↩ · esc | Switch right away · cancel |
 
 While you hold the key that opened the list, it doesn't count as a modifier: ⌫ still erases one character. For ⌥⌫, ⌘A and the like, use the ⌥ or ⌘ on the other side.
