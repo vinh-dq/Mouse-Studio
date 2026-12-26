@@ -3,6 +3,10 @@
 Keys are the English texts exactly as they appear in the code ("%@" / "%lld" stand for interpolations)."""
 import os, re, sys
 T = {
+'Set a shortcut such as ⌥⇥ below: every window, desktop by desktop. Type, then press ↩.':'Đặt một phím tắt như ⌥⇥ ở dưới: mọi cửa sổ, theo từng màn hình nền. Gõ chữ rồi nhấn ↩.',
+'Press %@ to see every window, desktop by desktop. Type a few letters, then ↩.':'Nhấn %@ để thấy mọi cửa sổ theo từng màn hình nền. Gõ vài chữ rồi nhấn ↩.',
+'Drag a window onto another desktop: it moves there, and you stay where you are.':'Kéo một cửa sổ sang màn hình nền khác: cửa sổ chuyển đi, còn bạn vẫn ở chỗ cũ.',
+'Space or a right-click: minimize, close or quit without leaving the list.':'Phím cách hoặc chuột phải: thu nhỏ, đóng hoặc thoát app ngay trong danh sách.',
 'Click again: close %lld':'Bấm lần nữa: đóng %lld',
 'Quit the app?':'Thoát app?',
 'Close the other %lld windows of %@':'Đóng %lld cửa sổ còn lại của %@',

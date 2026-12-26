@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         shrinkWindowOnce()
         #if DEBUG
+        if let gif = ProcessInfo.processInfo.environment["MS_GUIDE_GIF"] { UISnapshot.guide(into: gif) }
         if let dir = ProcessInfo.processInfo.environment["MS_SNAPSHOT_DIR"] { UISnapshot.run(into: dir) }
         if FinderDemo.isActive { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { FinderDemo.run() } }
         #endif

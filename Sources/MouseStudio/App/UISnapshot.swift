@@ -1,9 +1,36 @@
 #if DEBUG
 import AppKit
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
 
 /// Debug only: draws the settings window, one tab after another, into PNG files, then quits. Lets the layout be checked
 /// without Screen Recording permission. Run: MS_SNAPSHOT_DIR=/some/folder .build/debug/MouseStudio
 enum UISnapshot {
+    /// The Find Windows guide as a looping GIF for the README, drawn frame by frame:
+    /// MS_GUIDE_GIF=/some/file.gif <a debug build of the app> (add `-AppleLanguages "(vi)"` for Vietnamese).
+    @MainActor
+    static func guide(into path: String) {
+        let period = 3.2, fps = 12.0, scenes = 4
+        let frames = Int(period * fps) * scenes
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let gif = CGImageDestinationCreateWithURL(url, UTType.gif.identifier as CFString, frames, nil) else { exit(1) }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for frame in 0..<frames {
+            let view = FinderGuide(windowsShortcut: "⌥⇥", tabsShortcut: nil, pictures: true, tabs: true, moves: true)
+                .environment(\.guideFrozenAt, Double(frame) / (period * fps))
+                .frame(width: 560)
+                .padding(10)
+                .background(Color.white)
+                .environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1.5
+            guard let image = renderer.cgImage else { exit(1) }
+            CGImageDestinationAddImage(gif, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / fps]] as CFDictionary)
+        }
+        exit(CGImageDestinationFinalize(gif) ? 0 : 1)
+    }
+
     @MainActor
     static func run(into dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

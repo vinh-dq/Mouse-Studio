@@ -160,6 +160,7 @@ Nhấn nhanh, hoặc nhấn phím khác sớm hơn, thì phím vẫn thuộc v�
 | Space | Xem nhanh cửa sổ đang chọn (khi chưa gõ gì) |
 | ⌘W · ⌘M | Đóng · thu nhỏ cửa sổ đang chọn |
 | ⌘Q · ⌘H | Thoát · ẩn ứng dụng của cửa sổ đó |
+| Phím cách (chưa gõ gì) · ⌘K | Thao tác trên cửa sổ đang chọn |
 | ↩ · esc | Chuyển ngay · hủy |
 
 Phím đang giữ để mở danh sách không được tính là phím bổ trợ: ⌫ vẫn xóa từng ký tự. Muốn dùng ⌥⌫, ⌘A…, hãy bấm phím ⌥ hoặc ⌘ ở phía bên kia.
@@ -215,10 +216,12 @@ Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài �
 
 <br clear="all">
 
+<img src="docs/images/vi/finder-guide.gif" width="640" alt="Ảnh động: tìm cửa sổ, kéo sang màn hình nền khác, thao tác, tìm tab">
+
 <img src="docs/images/vi/finder-search.png" width="640" alt="Danh sách cửa sổ, đã lọc theo chữ gõ">
 
 Mỗi cửa sổ cho biết nó nằm ở màn hình nền (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
-Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ, 4 đến 6 thẻ mỗi hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ (hoặc chuyển tới bằng phím mũi tên), thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
+Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ: mỗi màn hình nền 1 đến 3 thẻ một hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ, thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 
