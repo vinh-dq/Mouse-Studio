@@ -99,6 +99,11 @@ struct DesktopOverview {
         var isBuiltIn: Bool? = nil
         /// 0 for the first display, 1 for the next…
         var displayIndex = 0
+        /// The desktop this column stands for; nil for "Minimized or hidden" and the like.
+        var key: SpaceKey? = nil
+        var isFullScreen = false
+        /// Its display shows this desktop now.
+        var isVisible = false
         /// The first desktop of a display after the first: where one display ends and the next begins.
         var startsDisplay = false
         var count: Int { groups.reduce(0) { $0 + $1.items.count } }
@@ -187,7 +192,8 @@ struct DesktopOverview {
                 return Column(
                     id: "\(space.key.display)-\(space.key.id)", title: title,
                     isHere: space.key == here, isShown: space.isVisible && space.key != here,
-                    groups: groups(list, tabs: mode == .tabs, column: "\(space.key.id)")
+                    groups: groups(list, tabs: mode == .tabs, column: "\(space.key.id)"),
+                    key: space.key, isFullScreen: space.number == nil, isVisible: space.isVisible
                 )
             }
             // Windows with no desktop, and browser windows that could not be placed, come first, where they are seen.

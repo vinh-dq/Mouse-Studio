@@ -36,7 +36,7 @@ Mọi dữ liệu chỉ nằm trên máy Mac của bạn. Thứ duy nhất có t
 | **Zoom bằng con lăn** | Giữ một nút (hoặc ⌘) rồi lăn để phóng to / thu nhỏ trong Preview, Ảnh, Bản đồ, trình duyệt… |
 | **Phím khi lăn** | ⇧ cuộn ngang, ⌘ zoom, ⌃ cuộn nhanh, ⌥ cuộn chậm chính xác (đổi được). |
 | **Bỏ qua một số ứng dụng** | Tắt Mouse Studio trong game, máy tính từ xa và máy ảo. |
-| **Tìm cửa sổ** | Giữ Option bên phải, gõ một phần tiêu đề cửa sổ, thả phím để chuyển tới đó. Danh sách kính có ảnh xem trước. |
+| **Tìm cửa sổ** | Giữ Option bên phải, gõ một phần tiêu đề cửa sổ, thả phím để chuyển tới đó. Danh sách gọn, có ảnh xem trước. |
 | **Tìm tab** | Nhấn ⇥ trong danh sách (hoặc dùng phím tắt tìm tab) để tìm trong các tab của Safari, Chrome và trình duyệt Chromium khác, rồi nhảy đúng tới tab đó. |
 | **Khóa bàn phím** | Tắt bàn phím của chính chiếc Mac để đặt bàn phím rời lên trên, hoặc để lau chùi. Bàn phím rời, chuột và trackpad vẫn dùng bình thường. |
 | **Cài đặt riêng cho từng chuột** | Tắt Mouse Studio cho một chuột, hoặc cho nó tốc độ và Kéo để cuộn riêng. |
@@ -144,7 +144,7 @@ Mức di chuyển của Spaces ứng với mỗi đoạn kéo chuột. Càng th�
 ### Cửa sổ
 <img src="docs/images/vi/windows.png" width="440" align="right" alt="Tab Cửa sổ">
 
-Giữ **Option bên phải** (hoặc Option trái, Command phải, Control phải) khoảng một phần tư giây, danh sách kính các cửa sổ đang mở sẽ hiện ra.
+Giữ **Option bên phải** (hoặc Option trái, Command phải, Control phải) khoảng một phần tư giây, danh sách các cửa sổ đang mở sẽ hiện ra.
 Hoặc ghi một **phím tắt** để mở danh sách và giữ nguyên: gõ để tìm, nhấn ↩ để chuyển, esc để đóng.
 Gõ một phần tên ứng dụng hoặc tiêu đề (không cần dấu: `cua so` tìm ra “Cửa sổ”), rồi thả phím để chuyển.
 Nhấn nhanh, hoặc nhấn phím khác sớm hơn, thì phím vẫn thuộc về ứng dụng của bạn.
@@ -170,11 +170,25 @@ và chụp ảnh khi danh sách đang mở; ảnh chụp gần nhất được g
 Bạn cũng có thể mở danh sách bằng một nút chuột bất kỳ: thêm cử chỉ và chọn **Tìm cửa sổ**.
 
 **Các màn hình nền.** Khi có nhiều hơn một màn hình nền (hoặc nhiều màn hình), danh sách được gom theo từng màn hình nền, xếp
-từ trên xuống theo đúng thứ tự trong Mission Control, và một hàng chip ở trên cùng để nhảy tới từng màn hình nền. Ở danh sách tab,
+theo đúng thứ tự trong Mission Control, mỗi lần thấy ba cột. Bản đồ các màn hình nền ở dưới cho biết ứng dụng nào đang ở đâu: bấm vào một ô để cuộn tới, hoặc thả cửa sổ lên ô đó. Ở danh sách tab,
 mỗi màn hình nền chứa các cửa sổ trình duyệt kèm tab của chúng. Tên hiện đầy đủ, tối đa hai dòng. Khi gõ tìm, mục không khớp
 mờ đi nhưng vẫn hiện, và màn hình nền không có kết quả thu lại còn một dòng tiêu đề. Màn hình nền của một cửa sổ trình duyệt
 được xác định từ vị trí cửa sổ trên màn hình; cửa sổ nào không khớp được nằm đầu tiên, ở mục "Chưa rõ màn hình nền", còn cửa sổ
 đã thu nhỏ nằm ở "Đã thu nhỏ hoặc ẩn".
+
+**Chuyển cửa sổ sang màn hình nền khác** (macOS 27): kéo thẻ cửa sổ thả vào màn hình nền khác, trên cùng màn hình hoặc màn
+hình ngoài. Danh sách vẫn mở nên bạn sắp xếp được nhiều cửa sổ liên tiếp, và bạn vẫn ở màn hình nền đang đứng. Giữ thẻ ở mép
+trái hoặc phải để tới các màn hình nền chưa hiện; thả ra ngoài vùng màn hình nền, hoặc bấm Esc, để huỷ. App chỉ có một cửa sổ
+chuyển đi ngay. Trường hợp khác macOS phải đổi màn hình nền khoảng một giây để đưa cửa sổ sang: khi đã cho phép Ghi màn
+hình, một ảnh chụp đứng yên được phủ lên trên, nên bạn chỉ thấy thẻ chuyển chỗ; nếu chưa cho phép, bạn sẽ thấy màn hình
+nền lướt qua. Cần bật **Move left a space** và
+**Move right a space** trong Cài đặt hệ thống → Bàn phím → Phím tắt → Mission Control (mặc định đang bật). Cửa sổ toàn màn
+hình, đã thu nhỏ, đã ẩn hoặc hiện trên mọi màn hình nền không chuyển được. Thẻ vừa chuyển đứng đầu màn hình nền mới, có nhãn "Vừa chuyển", các thẻ khác giữ nguyên chỗ; nó đứng đầu cho tới khi bạn dùng cửa sổ đó. Tính năng dựa trên lệnh ẩn của macOS, nên bản cập
+nhật macOS có thể làm nó ngừng hoạt động.
+
+**Thao tác trên cửa sổ.** Nhấp chuột phải vào thẻ (hoặc Control-click, hoặc bấm phím cách khi chưa gõ gì, ⌘K lúc nào cũng được) để mở một thanh nhỏ dưới
+thẻ: thu nhỏ, ẩn app, đóng, đóng các cửa sổ khác của app, hoặc thoát app. Chọn bằng chuột, hoặc bằng phím mũi tên và ↩.
+Thao tác ảnh hưởng nhiều hơn một cửa sổ phải bấm hai lần. Dùng được cả với cửa sổ ở màn hình nền khác mà không phải chuyển tới.
 
 #### Tìm tab
 
@@ -190,7 +204,7 @@ Bạn chọn cách nào tiện nhất; các cách không xung đột với nhau:
 | Nhấn **phím tắt tìm tab** (ghi trong Cửa sổ → Tìm tab) | Mở danh sách ngay ở phần tab. Nhấn lần nữa để đóng; nếu đang ở danh sách cửa sổ thì chuyển sang tab. |
 
 Giữ phím và phím tắt tìm cửa sổ chỉ mở danh sách cửa sổ; nhấn lại phím tắt tìm cửa sổ thì đóng danh sách. Hai phím tắt phải khác nhau. Việc giữ phím có công tắc riêng trong **Cửa sổ → Tìm cửa sổ**: tắt đi thì hai phím tắt vẫn dùng được.
-Tab được xếp theo từng cửa sổ trình duyệt (cửa sổ bạn đang dùng ở đầu), tab hiện tại của mỗi cửa sổ có chấm xanh, và danh sách mở sẵn ở tab bạn đang đứng.
+Tab được xếp theo từng cửa sổ trình duyệt (cửa sổ bạn đang dùng ở đầu), tab hiện tại của mỗi cửa sổ có vạch xanh, và danh sách mở sẵn ở tab bạn đang đứng.
 Khi gõ, kết quả khớp nhất lên đầu trên mọi cửa sổ; việc tìm xét cả tiêu đề **lẫn** địa chỉ (`docs sheets`, `github pulls`).
 <img src="docs/images/vi/finder-tabs-search.png" width="640" alt="Danh sách tab, lọc theo chữ đã gõ">
 
@@ -204,7 +218,7 @@ Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài �
 <img src="docs/images/vi/finder-search.png" width="640" alt="Danh sách cửa sổ, đã lọc theo chữ gõ">
 
 Mỗi cửa sổ cho biết nó nằm ở màn hình nền (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
-Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền từ trên xuống. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ, 4 đến 6 thẻ mỗi hàng) trong **Cửa sổ → Giao diện**. Tên đầy đủ của thẻ đang chọn luôn hiện ở dòng dưới cùng.
+Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ, 4 đến 6 thẻ mỗi hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ (hoặc chuyển tới bằng phím mũi tên), thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 

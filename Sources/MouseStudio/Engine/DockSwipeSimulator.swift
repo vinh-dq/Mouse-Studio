@@ -85,6 +85,24 @@ final class DockSwipeSimulator {
         }
     }
 
+    /// One whole swipe to the next desktop, with no sliding to speak of. Unlike `post`, the end is not repeated: here
+    /// every end that arrives moves one desktop, and the caller checks where it landed.
+    @discardableResult
+    func flick(toRight: Bool) -> Bool {
+        guard let api, isAvailable else { return false }
+        // Positive progress goes to the desktop on the left.
+        let sign: Double = toRight ? -1 : 1
+        generation.withLock { $0 += 1 }
+        guard let began = makeEvent(api, axis: .horizontal, progress: sign * 0.001, phase: .began, exitSpeed: 0),
+              let ended = makeEvent(api, axis: .horizontal, progress: sign * 0.002, phase: .ended, exitSpeed: sign * 2000) else {
+            isBroken.withLock { $0 = true }
+            return false
+        }
+        began.post(tap: .cgSessionEventTap)
+        ended.post(tap: .cgSessionEventTap)
+        return true
+    }
+
     private func makeEvent(_ api: Api, axis: SwipeAxis, progress: Double, phase: GesturePhase, exitSpeed: Double) -> CGEvent? {
         func base(_ type: UInt32) -> UInt32 { type << 16 }
 
