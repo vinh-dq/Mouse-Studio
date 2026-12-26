@@ -5,11 +5,14 @@ import SwiftUI
 
 /// A scrolling page of groups, centred and no wider than `Theme.pageWidth`.
 struct SettingsPage<Content: View>: View {
+    var title: LocalizedStringKey?
+    var subtitle: LocalizedStringKey?
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
+                if let title { PageHeader(title: title, subtitle: subtitle) }
                 content
             }
             .frame(maxWidth: Theme.pageWidth)
@@ -17,6 +20,21 @@ struct SettingsPage<Content: View>: View {
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// The name of a page and one line on what it is for.
+struct PageHeader: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

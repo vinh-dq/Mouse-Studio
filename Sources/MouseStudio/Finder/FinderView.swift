@@ -17,10 +17,9 @@ enum FinderStyle {
         LinearGradient(colors: [Color.white.opacity(min(1, 0.98 * strength)), Color.white.opacity(0.42 * strength)], startPoint: .top, endPoint: .bottom)
     }
 
-    /// The blue of a chosen or "on" thing: a touch lighter at the top, so it has body instead of a flat fill.
-    static var accentFill: LinearGradient {
-        LinearGradient(colors: [Color.accentColor.opacity(0.82), Color.accentColor], startPoint: .top, endPoint: .bottom)
-    }
+    /// Charcoal for what is switched on (a tab, a filter): it stands out without adding a colour. The popup is always
+    /// light, and blue is kept for the ring of the chosen window.
+    static let ink = Color(red: 0.29, green: 0.29, blue: 0.31)
 }
 
 /// A soft shadow drawn once, as a stretchable picture, and then only moved about. A live blurred `.shadow` is
@@ -117,9 +116,7 @@ extension View {
     func finderTile(cornerRadius: CGFloat, isSelected: Bool = false, isMatch: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return self
-            .softShadow(cornerRadius: cornerRadius, blur: isSelected ? 14 : 9, y: isSelected ? 10 : 7,
-                        color: isSelected ? Color.accentColor.opacity(0.38) : FinderStyle.shadow.opacity(0.14))
-            .background(shape.fill(isSelected ? Color.accentColor.opacity(0.07) : .clear))
+            .softShadow(cornerRadius: cornerRadius, blur: 9, y: 7, color: FinderStyle.shadow.opacity(isSelected ? 0.22 : 0.14))
             .background(shape.fill(LinearGradient(colors: [Color.white.opacity(isMatch ? 0.9 : FinderStyle.tile + 0.14), Color.white.opacity(isMatch ? 0.74 : FinderStyle.tile)], startPoint: .top, endPoint: .bottom)))
             .overlay {
                 if isSelected {
@@ -127,7 +124,7 @@ extension View {
                     shape.inset(by: -3).strokeBorder(Color.accentColor.opacity(0.13), lineWidth: 3)
                 } else if isMatch {
                     // Listed by what was typed (or the chosen filter): a light blue edge, so the matches stand out.
-                    shape.strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1.5)
+                    shape.strokeBorder(FinderStyle.ink.opacity(0.4), lineWidth: 1.2)
                 } else {
                     shape.strokeBorder(FinderStyle.rim(), lineWidth: 1)
                 }
@@ -215,8 +212,7 @@ private struct SearchHeader: View {
         .frame(height: 56)
         .finderPill()
         // Typing: a soft blue rim and glow, so the search line reads as the live one.
-        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(model.query.isEmpty ? 0 : 0.55), lineWidth: 1.5))
-        .shadow(color: Color.accentColor.opacity(model.query.isEmpty ? 0 : 0.22), radius: 8)
+        .overlay(Capsule().strokeBorder(FinderStyle.ink.opacity(model.query.isEmpty ? 0 : 0.45), lineWidth: 1.05))
         .animation(.easeOut(duration: 0.15), value: model.query.isEmpty)
         .padding(.horizontal, 18)
         .padding(.top, 14)
@@ -408,7 +404,8 @@ private struct Hint: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            HStack(spacing: 2) { ForEach(keys, id: \.self) { Keycap(label: $0) } }
+            Text(keys.joined(separator: " "))
+                .font(.system(size: 11.5, weight: .semibold))
             Text(text)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
@@ -424,6 +421,8 @@ struct Keycap: View {
     var body: some View {
         Text(label)
             .font(.system(size: 10.5, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 6)
             .frame(minWidth: 20, minHeight: 20)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.8)))
@@ -623,9 +622,9 @@ private struct ChipButton: View {
         .padding(.leading, 6)
         .padding(.trailing, 12)
         .frame(height: 36)
-        .softShadow(cornerRadius: 18, blur: 6, y: 3, color: isOn ? Color.accentColor.opacity(0.38) : FinderStyle.shadow.opacity(0.10))
-        .background(Capsule().fill(isOn ? AnyShapeStyle(FinderStyle.accentFill) : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.5)], startPoint: .top, endPoint: .bottom))))
-        .overlay(Capsule().strokeBorder(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(FinderStyle.rim()), lineWidth: 1))
+        .softShadow(cornerRadius: 18, blur: 6, y: 3, color: FinderStyle.shadow.opacity(isOn ? 0.22 : 0.10))
+        .background(Capsule().fill(isOn ? AnyShapeStyle(FinderStyle.ink) : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.5)], startPoint: .top, endPoint: .bottom))))
+        .overlay(Capsule().strokeBorder(isOn ? AnyShapeStyle(FinderStyle.ink) : AnyShapeStyle(FinderStyle.rim()), lineWidth: 1))
         .opacity(model.chip != nil && !isOn ? 0.5 : 1)
         .contentShape(Capsule())
         .onTapGesture { model.toggleChip(chip.key) }
@@ -732,13 +731,13 @@ private struct ModeSwitch: View {
                 Image(systemName: symbol).font(.system(size: 10.5, weight: .medium))
                 Text(title).font(.system(size: 12, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .foregroundStyle(isSelected ? Color.white : Color.secondary)
             .padding(.horizontal, 13)
             .frame(height: 28)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.white)
+                        .fill(FinderStyle.ink)
                         .shadow(color: FinderStyle.shadow.opacity(0.2), radius: 5, y: 2)
                         .matchedGeometryEffect(id: "pill", in: pill)
                 }

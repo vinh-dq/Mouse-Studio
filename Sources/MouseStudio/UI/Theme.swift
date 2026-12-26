@@ -2,19 +2,19 @@ import SwiftUI
 
 /// Shared look: quiet cards, system colors, one corner radius. Everything adapts to Light and Dark Mode.
 enum Theme {
-    static let corner: CGFloat = 18
-    static let pageWidth: CGFloat = 540
+    static let corner: CGFloat = 14
+    static let pageWidth: CGFloat = 580
 }
 
 struct Card<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
         content
-            .background(Color(nsColor: .controlBackgroundColor), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.05), radius: 12, y: 4)
+            .background(Color.white.opacity(colorScheme == .dark ? 0.055 : 0.82), in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
     }
 }
 

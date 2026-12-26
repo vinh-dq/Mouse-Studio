@@ -7,8 +7,9 @@ struct AppsView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: "Apps", subtitle: "Apps where your mouse is left as it is.") {
             PermissionBanner()
+            ExcludedAppGuide()
             SettingsGroup(
                 title: "Leave These Apps Alone",
                 footer: "While one of these apps is in front, your mouse works exactly as macOS defines it: no rules, no smooth scrolling, no zoom. Useful for games, remote desktops and virtual machines."

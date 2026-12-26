@@ -39,15 +39,11 @@ struct WindowsView: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(title: "Windows", subtitle: "Every window and tab, one key away.") {
             PermissionBanner()
 
-            SettingsGroup(footer: "Hold the key, type a few letters of an app or a window title, and let go to jump there. A quick tap, or any other key pressed sooner, still belongs to your app.") {
-                FinderIllustration(keySymbol: settings.key.symbol)
-                    .frame(height: 168)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            }
+            FinderGuide(windowsShortcut: settings.shortcut?.display, tabsShortcut: settings.tabShortcut?.display,
+                        pictures: settings.showPreviews && hasScreenAccess, tabs: settings.tabsEnabled)
 
             SettingsGroup(
                 title: "Look",
@@ -220,7 +216,7 @@ private struct ShortcutRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             HStack(spacing: 3) { ForEach(keys, id: \.self) { Keycap(label: $0) } }
-                .frame(width: 118, alignment: .leading)
+                .frame(width: 160, alignment: .leading)
             Text(LocalizedStringKey(text))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
@@ -231,62 +227,3 @@ private struct ShortcutRow: View {
         .padding(.vertical, 9)
     }
 }
-
-/// A small picture of the list: cards moving the highlight along, with the keys that do it.
-private struct FinderIllustration: View {
-    let keySymbol: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color.blue.opacity(0.28), Color.purple.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            TimelineView(.periodic(from: .now, by: 1.6)) { context in
-                let step = reduceMotion ? 1 : Int(context.date.timeIntervalSinceReferenceDate / 1.6) % 3
-                VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        Text(["", "saf", "safari"][step])
-                            .font(.system(size: 13))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    HStack(spacing: 8) {
-                        ForEach(0..<3, id: \.self) { index in
-                            MiniCard(tint: [Color.orange, .pink, .green][index], isSelected: index == (step == 0 ? 1 : 0))
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    HStack(spacing: 6) {
-                        Keycap(label: keySymbol)
-                        Keycap(label: "A")
-                        Keycap(label: "↩")
-                    }
-                }
-                .padding(.vertical, 12)
-                .frame(width: 330)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-                .animation(.snappy(duration: 0.3), value: step)
-            }
-        }
-    }
-}
-
-private struct MiniCard: View {
-    let tint: Color
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(tint.gradient)
-                .frame(height: 38)
-            RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.25)).frame(height: 4)
-        }
-        .padding(5)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(isSelected ? Color.accentColor.opacity(0.18) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.accentColor.opacity(isSelected ? 0.9 : 0), lineWidth: 1.5))
-    }
-}
-

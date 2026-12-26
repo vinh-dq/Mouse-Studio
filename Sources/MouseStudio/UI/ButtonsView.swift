@@ -7,8 +7,10 @@ struct ButtonsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
+            VStack(spacing: 20) {
+                PageHeader(title: "Buttons", subtitle: "Give every button of your mouse one more job.")
                 PermissionBanner()
+                ButtonsGuide(reversed: model.store.config.scroll.invertDirection)
                 CaptureArea { composing = $0 }
                 RuleGroups()
                 Button("Restore Defaults…") { confirmingRestore = true }
