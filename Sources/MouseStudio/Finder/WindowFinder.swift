@@ -76,6 +76,10 @@ final class WindowFinder {
     private let thumbnailer = WindowThumbnailer()
     private var prepareTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
+    /// Pictures taken since this opening. The ones kept from before are shown meanwhile and taken again.
+    private var freshPictures: Set<String> = []
+    /// How old a list may be and still be shown at once while it is read again.
+    private static let staleLimit: TimeInterval = 600
 
     private init() {}
 
@@ -116,6 +120,7 @@ final class WindowFinder {
         }
         // Build the panel now, so the first opening isn't the slow one.
         DispatchQueue.main.async { [unowned self] in if panel == nil { panel = makePanel() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.warmUp() }
         let missing = SkyLight.missing
         if !missing.isEmpty { FinderLog.shared.note("missing window-server calls: \(missing.joined(separator: ", "))") }
         // `@Published` announces a change just before it is stored; waiting a turn of the run loop reads the new value.
@@ -137,6 +142,26 @@ final class WindowFinder {
         FinderHotKey.shared.register(settings.shortcut, for: .windows)
         FinderHotKey.shared.register(settings.tabsEnabled ? settings.tabShortcut : nil, for: .tabs)
         if !settings.isEnabled { cancelPending() }
+        if !settings.showPreviews { model.dropThumbnails() }
+    }
+
+    /// Lays the list out once while it is not on screen. The first layout of the view costs about 0.2 s (later ones
+    /// about 0.03 s), which the first opening would otherwise pay. A made-up window stands in, so that no titles are
+    /// read before the user opens the list.
+    func warmUp() {
+        guard !FinderDemo.isActive, !isShown, let panel else { return }
+        let started = Date()
+        let screen = Self.screenUnderPointer()
+        let placeholder = WindowItem(id: "warmup", pid: 0, windowID: nil, appName: "Mouse Studio", bundleID: nil, title: "Mouse Studio",
+                                     isMinimized: false, isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil,
+                                     icon: NSApp.applicationIconImage)
+        model.begin(items: [placeholder], releaseKey: nil, showsPictures: false, cardSize: settings.cardSize,
+                    availableWidth: screen.visibleFrame.width - 2 * FinderMetrics.inset)
+        panel.setFrame(frame(for: model.contentHeight, on: screen), display: false)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        model.clear()
+        FinderLog.shared.note(String(format: "warmed up in %.0f ms", Date().timeIntervalSince(started) * 1000))
     }
 
     func forgetHistory() {
@@ -261,9 +286,9 @@ final class WindowFinder {
         session += 1
         let current = session
         let started = Date()
-        // A list from the last few seconds is shown straight away and then brought up to date; the chosen window
-        // follows the fresh order until the user touches anything.
-        if let cache, Date().timeIntervalSince(cache.date) < 30 {
+        // The last list is shown straight away and then brought up to date; the chosen window follows the fresh order
+        // until the user touches anything.
+        if let cache, Date().timeIntervalSince(cache.date) < Self.staleLimit {
             show(cache.items, byHold: byHold)
             FinderLog.shared.note(String(format: "opened from cache (%.0f ms), %d windows", Date().timeIntervalSince(started) * 1000, cache.items.count))
             if Date().timeIntervalSince(cache.date) > 0.5 {
@@ -272,6 +297,7 @@ final class WindowFinder {
                     let items = await fetchSnapshot()
                     guard isShown, session == current else { return }
                     model.replace(items: items)
+                    if model.showsPictures && !FinderDemo.isActive { loadThumbnails() }
                 }
             }
             return
@@ -305,6 +331,7 @@ final class WindowFinder {
         let chrome = FinderMetrics.searchHeight + FinderMetrics.footerHeight + FinderMetrics.filterHeight
         let budget = max(FinderMetrics.minBody, visible.height * 0.9 - chrome)
         readTabsAhead(mode: mode)
+        freshPictures = []
         model.isVisible = false
         model.recentTabURLs = recentTabURLs
         if !FinderDemo.isActive { focusTracker.refresh() } // the window in use as the list opens is left out of "recent"
@@ -347,7 +374,7 @@ final class WindowFinder {
         guard AXIsProcessTrusted(), settings.tabsEnabled else { return }
         session += 1
         let current = session
-        let fresh = tabCache.flatMap { Date().timeIntervalSince($0.date) < 30 ? $0.snapshot : nil }
+        let fresh = tabCache.flatMap { Date().timeIntervalSince($0.date) < Self.staleLimit ? $0.snapshot : nil }
         let windows = cache?.items ?? []
         show(windows, byHold: false, mode: .tabs, tabs: fresh?.items ?? [])
         if let fresh {
@@ -660,7 +687,7 @@ final class WindowFinder {
             ordered = first.compactMap { id in inView.first { $0.id == id } } + inView
         }
         var seen = Set<String>()
-        let targets = ordered.filter { seen.insert($0.id).inserted && model.thumbnails[$0.id] == nil }
+        let targets = ordered.filter { seen.insert($0.id).inserted && !freshPictures.contains($0.id) }
             .compactMap { item in item.windowID.map { (item.id, $0) } }
         let thumbnailer = self.thumbnailer
         let preparing = prepareTask
@@ -676,7 +703,10 @@ final class WindowFinder {
                         group.addTask { @MainActor in (id, await thumbnailer.image(of: windowID, width: width)) }
                     }
                     for await (id, image) in group {
-                        if let image, !Task.isCancelled { self?.model.setThumbnail(image, for: id) }
+                        if let image, !Task.isCancelled {
+                            self?.model.setThumbnail(image, for: id)
+                            self?.freshPictures.insert(id)
+                        }
                     }
                 }
             }

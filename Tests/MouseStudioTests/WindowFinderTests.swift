@@ -892,3 +892,56 @@ struct FinderEditingTests {
         #expect(tracker.flagsChanged(0, key: .rightOption) == .released)
     }
 }
+
+@MainActor
+@Suite("Window pictures")
+struct WindowPictureTests {
+    @Test func picturesStayForTheNextOpening() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        let items = [window("a", "Safari", "Apple"), window("b", "Xcode", "Project")]
+        model.begin(items: items, releaseKey: nil, showsPictures: true)
+        model.setThumbnail(NSImage(size: NSSize(width: 10, height: 10)), for: "a")
+        model.setThumbnail(NSImage(size: NSSize(width: 10, height: 10)), for: "b")
+        model.clear()
+        // "b" was closed in between: its picture is let go.
+        model.begin(items: [items[0]], releaseKey: nil, showsPictures: true)
+        #expect(Set(model.thumbnails.keys) == ["a"])
+        model.clear()
+        model.begin(items: items, releaseKey: nil, showsPictures: false)
+        #expect(model.thumbnails.isEmpty)
+    }
+}
+
+@Suite("Closed windows")
+struct ClosedWindowTests {
+    @Test func onlyAWindowShownNowhereCountsAsClosed() {
+        #expect(WindowCatalog.isClosed(orderedIn: false, isAppHidden: false, inAccessibility: false))
+        // On another desktop, hidden with ⌘H, minimized, or macOS can't say: still a window.
+        #expect(!WindowCatalog.isClosed(orderedIn: true, isAppHidden: false, inAccessibility: false))
+        #expect(!WindowCatalog.isClosed(orderedIn: false, isAppHidden: true, inAccessibility: false))
+        #expect(!WindowCatalog.isClosed(orderedIn: false, isAppHidden: false, inAccessibility: true))
+        #expect(!WindowCatalog.isClosed(orderedIn: nil, isAppHidden: false, inAccessibility: false))
+    }
+}
+
+@MainActor
+@Suite("Tabs read again")
+struct RefreshedTabTests {
+    private func tab(_ position: Int, _ url: String) -> WindowItem {
+        let info = BrowserTab(family: .safari, windowID: 1, windowNumber: 1, windowCount: 1, windowName: "", windowTabCount: 3,
+                              tabIndex: position, tabKey: "\(position)", url: url, isActive: false, isPrivate: false)
+        return WindowItem(id: "t:1:1:\(position)", pid: 1, windowID: nil, appName: "Safari", bundleID: "com.apple.Safari", title: url,
+                          isMinimized: false, isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil, icon: nil, tab: info)
+    }
+
+    @Test func theChosenPageStaysChosenWhenSafariTabsMove() {
+        let model = FinderModel()
+        model.spaceLayout = { [] }
+        model.begin(items: [], releaseKey: nil, showsPictures: false, mode: .tabs,
+                    tabs: [tab(1, "https://a.example"), tab(2, "https://b.example")])
+        model.select("t:1:1:2")
+        model.replace(tabs: [tab(1, "https://new.example"), tab(2, "https://a.example"), tab(3, "https://b.example")], notices: [])
+        #expect(model.selected?.tab?.url == "https://b.example")
+    }
+}

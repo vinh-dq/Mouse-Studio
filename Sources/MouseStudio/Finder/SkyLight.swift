@@ -12,6 +12,8 @@ enum SkyLight {
     typealias SetCurrentSpace = @convention(c) (Int32, CFString, Int) -> Void
     typealias CopySpacesForWindows = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 
+    typealias WindowIsOrderedIn = @convention(c) (Int32, UInt32, UnsafeMutablePointer<Bool>) -> CGError
+
     private static let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
 
     private static func symbol<T>(_ name: String, as type: T.Type) -> T? {
@@ -24,6 +26,16 @@ enum SkyLight {
     static let copyDisplaySpaces = symbol("CGSCopyManagedDisplaySpaces", as: CopyDisplaySpaces.self)
     static let setCurrentSpace = symbol("CGSManagedDisplaySetCurrentSpace", as: SetCurrentSpace.self)
     static let copySpacesForWindows = symbol("CGSCopySpacesForWindows", as: CopySpacesForWindows.self)
+    static let windowIsOrderedIn = symbol("SLSWindowIsOrderedIn", as: WindowIsOrderedIn.self)
+
+    /// Whether the window server still shows this window on a desktop, this one or another. Closing a window often
+    /// only takes it out (the app keeps it for later), and then this is false; it is also false for a window that no
+    /// longer exists, a minimized one and one of a hidden app. Nil when macOS doesn't offer the call.
+    static func isOrderedIn(_ windowID: CGWindowID) -> Bool? {
+        guard let connection = mainConnection?(), let call = windowIsOrderedIn else { return nil }
+        var shown = false
+        return call(connection, windowID, &shown) == .success && shown
+    }
 
     /// Names of the calls that are missing on this Mac.
     static var missing: [String] {
@@ -34,6 +46,7 @@ enum SkyLight {
         if copyDisplaySpaces == nil { names.append("CGSCopyManagedDisplaySpaces") }
         if setCurrentSpace == nil { names.append("CGSManagedDisplaySetCurrentSpace") }
         if copySpacesForWindows == nil { names.append("CGSCopySpacesForWindows") }
+        if windowIsOrderedIn == nil { names.append("SLSWindowIsOrderedIn") }
         return names
     }
 }

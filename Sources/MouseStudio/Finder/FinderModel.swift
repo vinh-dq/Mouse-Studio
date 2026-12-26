@@ -203,7 +203,13 @@ final class FinderModel: ObservableObject {
         query = ""
         isAllSelected = false
         interacted = false
-        thumbnails = [:]
+        // Pictures from the last opening are shown until new ones arrive; those of closed windows are let go.
+        if !showsPictures {
+            thumbnails = [:]
+        } else if !items.isEmpty {
+            let open = Set(items.map(\.id))
+            thumbnails = thumbnails.filter { open.contains($0.key) }
+        }
         pointerMoved = false
         openedPointer = NSEvent.mouseLocation
         refilter(keeping: nil)
@@ -226,7 +232,6 @@ final class FinderModel: ObservableObject {
         animatesResize = true
         lockedHeight = nil
         results = []
-        thumbnails = [:]
         query = ""
         isAllSelected = false
     }
@@ -247,16 +252,26 @@ final class FinderModel: ObservableObject {
 
     /// The tabs just read from the browsers (or the ones that couldn't be read, with the reason).
     func replace(tabs: [WindowItem], notices: [TabNotice]) {
+        let keep = interacted && mode == .tabs ? selected.map { Self.sameTab($0, in: tabs) } : nil
         tabItems = tabs
         tabNotices = notices
         fold(tabs)
         loading.remove(.tabs)
         rebuildOverview()
         if mode == .tabs {
-            refilter(keeping: interacted ? selected?.id : nil)
+            refilter(keeping: keep)
         } else {
             updateHeight()
         }
+    }
+
+    /// The id the chosen tab has in a newer list. Safari has no tab numbers, only positions, so after tabs have moved
+    /// the old id can stand for another page; the address tells which one was meant.
+    private static func sameTab(_ old: WindowItem, in tabs: [WindowItem]) -> String {
+        guard let tab = old.tab, tab.family == .safari,
+              !tabs.contains(where: { $0.id == old.id && $0.tab?.url == tab.url }) else { return old.id }
+        let samePage = tabs.filter { $0.tab?.url == tab.url }
+        return (samePage.first { $0.tab?.windowID == tab.windowID } ?? samePage.first)?.id ?? old.id
     }
 
     func dropReleaseKey() {
@@ -445,6 +460,10 @@ final class FinderModel: ObservableObject {
 
     func setFavicon(_ image: NSImage, for host: String) {
         favicons[host] = image
+    }
+
+    func dropThumbnails() {
+        thumbnails = [:]
     }
 
     func setThumbnail(_ image: NSImage, for id: String) {
