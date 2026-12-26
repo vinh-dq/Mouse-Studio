@@ -24,6 +24,14 @@ private struct CardContext {
     let showsPictures: Bool
     let hover: (WindowItem) -> Void
     let tap: (WindowItem) -> Void
+    /// Nil when cards can't be dragged (tabs, one desktop, or a Mac that can't move windows).
+    let dragChanged: ((WindowItem, CGPoint) -> Void)?
+    let dragEnded: () -> Void
+    let movingID: String?
+    let justMovedID: String?
+    /// Opens the actions of a window's card; `CGRect` is where the card is.
+    let showActions: (WindowItem, CGRect) -> Void
+    let noteFrame: (String, CGRect) -> Void
 
     func isDimmed(_ item: WindowItem) -> Bool { matched.map { !$0.contains(item.id) } ?? false }
     func isMatch(_ item: WindowItem) -> Bool { matched?.contains(item.id) ?? false }
@@ -54,7 +62,13 @@ struct UnifiedBody: View {
             groupPicture: { [model] group in group.items.first.flatMap { model.picture(for: $0) } },
             showsPictures: model.showsPictures,
             hover: { [model] in model.hover($0) },
-            tap: { [model] in model.onCommitItem?($0) }
+            tap: { [model] in model.onCommitItem?($0) },
+            dragChanged: model.canMoveWindows && model.mode == .windows && !model.overview.isFlat ? { [model] in model.dragChanged($0, to: $1) } : nil,
+            dragEnded: { [model] in model.dragEnded() },
+            movingID: model.moving?.id,
+            justMovedID: model.mode == .windows ? model.justMoved : nil,
+            showActions: { [model] in model.openActions(for: $0, at: $1) },
+            noteFrame: { [model] in model.cardFrames[$0] = $1 }
         )
         let desktops = model.overview.allColumns
         let width = model.overview.columnWidth(panelWidth: model.panelWidth)
@@ -78,6 +92,11 @@ struct UnifiedBody: View {
                             .overlay(alignment: .leading) {
                                 if column.startsDisplay { DisplaySeam(builtIn: column.isBuiltIn, index: column.displayIndex) }
                             }
+                            .overlay { DropHighlight(drag: model.drag, column: column, columns: desktops).padding(.leading, FinderMetrics.desktopGap) }
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardDrag.space)) } action: { frame in
+                                model.drag.setFrame(frame, of: column.id)
+                            }
+                            .onDisappear { model.drag.removeFrame(of: column.id) }
                             .id(column.id)
                         }
                         Color.clear.frame(width: FinderMetrics.desktopGap, height: 1)
@@ -109,12 +128,27 @@ struct UnifiedBody: View {
                         .padding(.bottom, 9)
                     }
                 }
+                .background(DragDriver(drag: model.drag) { turn($0, in: desktops) })
+                .overlay { CardActionLayer(model: model) }
+                .overlay { DragGhost(drag: model.drag, thumbnails: model.thumbnails, showsPictures: model.showsPictures) }
+                .coordinateSpace(.named(CardDrag.space))
+                .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                    model.drag.width = $0.width
+                    model.drag.height = $0.height
+                }
+                .overlay(alignment: .top) {
+                    if let notice = model.notice { NoticeBanner(text: notice) { model.dismissNotice() } }
+                }
+                .animation(.snappy(duration: 0.2), value: model.notice)
                 .onChange(of: scrolled) { _, id in
                     // Keeps the edge hints right after a drag or a trackpad swipe moved the desktops.
                     guard let id, let index = desktops.firstIndex(where: { $0.id == id }) else { return }
                     firstInView = min(index, max(0, desktops.count - FinderMetrics.visibleDesktops))
                 }
-                .onChange(of: context.selectedID) { _, id in reveal(id, in: desktops, animated: true) }
+                .onChange(of: context.selectedID) { _, id in
+                    // While a card is in the air the desktops move only as the pointer asks.
+                    if !model.drag.isActive { reveal(id, in: desktops, animated: true) }
+                }
                 .onAppear { DispatchQueue.main.async { start(context.selectedID, in: desktops) } }
             }
         }
@@ -167,6 +201,21 @@ struct UnifiedBody: View {
         guard canStep(direction, desktops) else { return }
         firstInView += direction
         withAnimation(.snappy(duration: 0.3)) { scrolled = desktops[firstInView].id }
+    }
+
+    /// Moves one desktop on for a card held at an edge, going by where the desktops really are: a swipe or a snap can
+    /// leave the view short of where it was sent, and it must still turn.
+    private func turn(_ direction: Int, in desktops: [DesktopOverview.Column]) {
+        let last = desktops.count - FinderMetrics.visibleDesktops
+        guard !model.overview.isFlat, last > 0 else { return }
+        let now = model.drag.leadingIndex(of: desktops.map(\.id)) ?? firstInView
+        let next = min(max(0, now + direction), last)
+        guard next != now else { return }
+        firstInView = next
+        let id = desktops[next].id
+        // Asking again for what it was last asked to show does nothing, so that is forgotten first.
+        if scrolled == id { scrolled = nil }
+        DispatchQueue.main.async { withAnimation(.snappy(duration: 0.3)) { scrolled = id } }
     }
 
     /// Keeps the chosen window's desktop in view: the first desktop in view moves just far enough, so arrowing
@@ -318,6 +367,27 @@ private struct PageDots: View {
     }
 }
 
+/// Why a drag did nothing, over the top of the desktops.
+private struct NoticeBanner: View {
+    let text: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text(text).font(.system(size: 12.5, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .background(Capsule().fill(Color.white.opacity(0.97)))
+        .shadow(color: FinderStyle.shadow.opacity(0.28), radius: 12, y: 6)
+        .padding(.horizontal, 40)
+        .padding(.top, 8)
+        .onTapGesture(perform: dismiss)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
 private struct NoMatchRow: View {
     @ObservedObject var model: FinderModel
 
@@ -357,6 +427,11 @@ private struct DesktopSection: View {
                         cards
                     }
                     .padding(padding)
+                }
+                // A card dropped here stands first: the column goes to its top to show it.
+                .onChange(of: context.justMovedID) { _, id in
+                    guard let id, contains(id) else { return }
+                    withAnimation(.snappy(duration: 0.2)) { inner.scrollTo(id, anchor: .top) }
                 }
                 .onChange(of: context.selectedID) { _, id in
                     guard let id, contains(id) else { return }
@@ -407,9 +482,17 @@ private struct DesktopSection: View {
                     WindowCardView(
                         item: item, query: context.query, image: context.thumbnails[item.id], showsPicture: context.showsPictures,
                         isDimmed: context.isDimmed(item), isSelected: context.selectedID == item.id,
-                        isMatch: context.isMatch(item), isCurrent: context.currentID == item.id, compact: !isFlat, hover: context.hover, tap: context.tap
+                        isMatch: context.isMatch(item), isCurrent: context.currentID == item.id, compact: !isFlat,
+                        isMoving: context.movingID == item.id, isJustMoved: context.justMovedID == item.id, hover: context.hover, tap: context.tap,
+                        dragChanged: context.dragChanged, dragEnded: context.dragEnded
                     )
                     .equatable()
+                    .overlay {
+                        GeometryReader { proxy in
+                            RightClickCatcher { context.showActions(item, proxy.frame(in: .named(CardDrag.space))) }
+                                .onChange(of: proxy.frame(in: .named(CardDrag.space)), initial: true) { _, frame in context.noteFrame(item.id, frame) }
+                        }
+                    }
                     .id(item.id)
                 }
             }
@@ -491,12 +574,19 @@ private struct WindowCardView: View, Equatable {
     let isCurrent: Bool
     /// Narrow card: smaller type, more lines for the title.
     let compact: Bool
+    /// On its way to this desktop.
+    let isMoving: Bool
+    /// Dragged here in this opening.
+    let isJustMoved: Bool
     let hover: (WindowItem) -> Void
     let tap: (WindowItem) -> Void
+    let dragChanged: ((WindowItem, CGPoint) -> Void)?
+    let dragEnded: () -> Void
 
     static func == (a: WindowCardView, b: WindowCardView) -> Bool {
         a.item.id == b.item.id && a.item.title == b.item.title && a.query == b.query && a.image === b.image
             && a.isDimmed == b.isDimmed && a.isSelected == b.isSelected && a.isMatch == b.isMatch && a.isCurrent == b.isCurrent && a.compact == b.compact
+            && a.isMoving == b.isMoving && a.isJustMoved == b.isJustMoved && (a.dragChanged == nil) == (b.dragChanged == nil) && a.item.spaceKey == b.item.spaceKey
     }
 
     var body: some View {
@@ -505,6 +595,14 @@ private struct WindowCardView: View, Equatable {
             Thumbnail(item: item, image: image, showsPicture: showsPicture)
                 .aspectRatio(compact ? 1.8 : 1.6, contentMode: .fit)
                 .overlay {
+                    if isJustMoved && !isMoving {
+                        Tag(text: String(localized: "Just moved"), emphasized: true)
+                            .padding(6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    }
+                    if isMoving {
+                        ProgressView().controlSize(.small).padding(8).background(Circle().fill(Color.white.opacity(0.92)))
+                    }
                     if isCurrent {
                         RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color(nsColor: .systemYellow), lineWidth: 2.5)
                     }
@@ -523,6 +621,7 @@ private struct WindowCardView: View, Equatable {
         }
         .padding(FinderMetrics.cardPadding)
         .finderTile(cornerRadius: 22, isSelected: isSelected, isMatch: isMatch)
+        .overlay { if isJustMoved { shape.strokeBorder(Color(nsColor: .systemGreen), lineWidth: 2.5) } }
         .contentShape(shape)
         .saturation(isDimmed ? 0.15 : 1)
         .opacity(isDimmed ? 0.3 : 1)
@@ -530,6 +629,12 @@ private struct WindowCardView: View, Equatable {
             if case .active = phase, !isDimmed { hover(item) }
         }
         .onTapGesture { tap(item) }
+        .gesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .named(CardDrag.space))
+                .onChanged { dragChanged?(item, $0.location) }
+                .onEnded { _ in dragEnded() },
+            including: dragChanged == nil ? .none : .all
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.title), \(item.subtitle)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

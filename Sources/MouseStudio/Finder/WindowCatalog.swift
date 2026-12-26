@@ -364,9 +364,17 @@ enum WindowActions {
         }
     }
 
+    /// The window's Accessibility element, wherever the window is; nil when it can't be found.
+    static func element(of item: WindowItem) -> AXUIElement? {
+        guard let windowID = item.windowID else { return item.element }
+        return item.element ?? cachedElement(windowID) ?? axWindow(pid: item.pid, windowID: windowID)
+            ?? hiddenWindow(pid: item.pid, windowID: windowID, budget: 0.6)
+    }
+
+    /// A window on another desktop has no element in the list: it is looked for, which can take a moment.
     static func close(_ item: WindowItem) {
-        guard let element = item.element else { return }
         DispatchQueue.global(qos: .userInitiated).async {
+            guard let element = element(of: item) else { return }
             var button: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &button) == .success,
                   let button, CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
@@ -375,8 +383,8 @@ enum WindowActions {
     }
 
     static func minimize(_ item: WindowItem) {
-        guard let element = item.element else { return }
         DispatchQueue.global(qos: .userInitiated).async {
+            guard let element = element(of: item) else { return }
             AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
         }
     }

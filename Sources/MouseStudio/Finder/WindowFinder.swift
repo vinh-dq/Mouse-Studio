@@ -51,6 +51,10 @@ final class WindowFinder {
     private var pendingShow: DispatchWorkItem?
     private var isHolding = false
     private var openedByHold = false
+    /// Off once a card has been dragged: letting go of the held key then leaves the list open.
+    private var releaseSwitches = true
+    private var isMovingWindow = false
+    private let moveQueue = DispatchQueue(label: "com.mousestudio.window-move", qos: .userInteractive)
     /// Changes whenever the list opens or closes, so late results of an earlier opening are dropped.
     private var session = 0
     private var panelTop: CGFloat = 0
@@ -112,6 +116,19 @@ final class WindowFinder {
         model.onCommit = { [unowned self] index in commit(index: index) }
         model.onCommitItem = { [unowned self] item in commit(item: item) }
         model.onSetMode = { [unowned self] mode in mode == .tabs ? showTabs() : showWindows() }
+        model.canMoveWindows = MacDesktopSystem.isSupported
+        // Once a card is picked up, letting go of the key that opened the list must not switch windows.
+        model.onDragStart = { [unowned self] in
+            releaseSwitches = false
+            model.dropReleaseKey()
+        }
+        model.onMove = { [unowned self] item, target in move(item, to: target) }
+        model.onActionsOpened = { [unowned self] in
+            releaseSwitches = false
+            model.dropReleaseKey()
+        }
+        model.onCardAction = { [unowned self] action, item in perform(action, on: item) }
+        ScreenCurtain.shared.listWindowNumber = { [unowned self] in panel?.windowNumber }
         model.boosterFor = { [unowned self] query in
             guard settings.rememberChoices else { return { _ in 0 } }
             let windows = history.booster(query: query)
@@ -243,7 +260,9 @@ final class WindowFinder {
             cancelPending()
             return
         }
-        if model.interacted { commit(index: model.selection) } else { close() }
+        guard releaseSwitches else { return }
+        // Mid-move there is no switching; letting go of the key still closes the list.
+        if model.interacted && !isMovingWindow { commit(index: model.selection) } else { close() }
     }
 
     private func holdElapsed() {
@@ -354,9 +373,12 @@ final class WindowFinder {
         panelTop = visible.maxY - visible.height * 0.035
         panel.setFrame(frame(for: model.contentHeight, on: screen), display: false)
         panel.orderFrontRegardless()
+        // Above the desktops rather than on one, so it doesn't slide away when a window is taken to another.
+        if model.canMoveWindows { SkyLight.keepAboveDesktops(panel.windowNumber) }
         panel.makeKey()
         isShown = true
         openedByHold = byHold
+        releaseSwitches = true
         DispatchQueue.main.async { [model] in model.isVisible = true }
 
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -554,7 +576,80 @@ final class WindowFinder {
         commit(item: model.results[index])
     }
 
+    /// Takes a window dragged onto another desktop there. The list stays open, so several can be put in order.
+    private func move(_ item: WindowItem, to target: SpaceKey) {
+        guard !isMovingWindow else { return }
+        isMovingWindow = true
+        focusTracker.isPaused = true
+        model.beginMove(item, to: target)
+        if FinderDemo.isActive {
+            isMovingWindow = false
+            model.endMove(nil)
+            return
+        }
+        let items = model.windowItems
+        let started = Date()
+        let displays = WindowSpaces.displays().map { $0?.id }
+        moveQueue.async { [weak self] in
+            let mover = WindowMover(system: MacDesktopSystem(displays: displays))
+            let before = mover.showing()
+            var failure: WindowMoveFailure?
+            do throws(WindowMoveFailure) {
+                try mover.move(item, to: target, onlyWindow: MacDesktopSystem.canMoveApp(of: item, to: target, among: items))
+            } catch {
+                failure = error
+            }
+            let took = Date().timeIntervalSince(started) * 1000
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                isMovingWindow = false
+                // Once the desktops and the front app have settled.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    if let self, !isMovingWindow { focusTracker.isPaused = false }
+                }
+                FinderLog.shared.note(String(format: "moved window to another desktop: %@ (%.0f ms)", failure.map { "\($0)" } ?? "done", took))
+                // The cached list still has the window where it was.
+                cache = nil
+                // Also for a list closed and opened again meanwhile: it shows the card on its way too.
+                model.endMove(failure)
+                guard isShown else {
+                    Task { _ = await self.fetchSnapshot() }
+                    return
+                }
+                // A change of desktop can take the keyboard from the list.
+                panel?.makeKey()
+                refreshList(after: 0.1)
+                watchDesktops(before, with: displays)
+            }
+        }
+    }
+
+    /// Looks twice more, while the list is still up, that you are on the desktops you were on before a move
+    /// (see `WindowMover.bringBack`). With the list closed, a change of desktop is taken to be yours.
+    private func watchDesktops(_ before: [Int?], with displays: [CGDirectDisplayID?]) {
+        let current = session
+        let ended = Date()
+        for delay in [0.7, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, isShown, session == current, !isMovingWindow,
+                      !Self.hasActed(since: ended) else { return }
+                moveQueue.async { WindowMover(system: MacDesktopSystem(displays: displays)).bringBack(before) }
+            }
+        }
+    }
+
+    /// Whether a key, a button, the wheel or a Trackpad gesture was used since `date`.
+    private static func hasActed(since date: Date) -> Bool {
+        let elapsed = Date().timeIntervalSince(date)
+        // 29 and 30 are the Trackpad's gesture events, which have no name of their own.
+        let kinds: [CGEventType] = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+            + [29, 30].compactMap { CGEventType(rawValue: $0) }
+        return kinds.contains { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < elapsed }
+    }
+
     private func commit(item: WindowItem) {
+        // A window in mid-move: switching now would change desktops under it.
+        guard !isMovingWindow else { return }
         if settings.rememberChoices { (item.tab != nil ? tabHistory : history).record(query: model.query, item: item) }
         if let tab = item.tab, !tab.isPrivate, settings.rememberChoices {
             recentTabURLs.removeAll { $0 == tab.url }
@@ -573,6 +668,36 @@ final class WindowFinder {
         let flags = FinderEditing.modifiers(event.modifierFlags, holding: openedByHold && isHolding ? settings.key : nil)
         let command = flags.contains(.command)
 
+        // With the actions of a card open, the keys go to them.
+        if model.actionPanel != nil {
+            switch event.keyCode {
+            case 53: model.closeActions(); return true
+            case 36, 76: model.choose(model.actionPanel?.focus ?? .go); return true
+            case 123: model.moveActionFocus(dx: -1, dy: 0); return true
+            case 124: model.moveActionFocus(dx: 1, dy: 0); return true
+            case 125: model.moveActionFocus(dx: 0, dy: 1); return true
+            case 126: model.moveActionFocus(dx: 0, dy: -1); return true
+            default: break
+            }
+            if command {
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "w": model.choose(.close)
+                case "m": model.choose(.minimize)
+                case "q": model.choose(.quit)
+                case "h": model.choose(.hide)
+                case "k": model.closeActions()
+                default: break
+                }
+                return true
+            }
+            // Anything else is typing again.
+            model.closeActions()
+        }
+        if command, event.charactersIgnoringModifiers?.lowercased() == "k", model.mode == .windows {
+            if let item = model.selected { model.openActions(for: item, at: model.cardFrame(of: item.id)) }
+            return true
+        }
+
         if let edit = FinderEditing.command(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: flags) {
             perform(edit)
             return true
@@ -580,6 +705,8 @@ final class WindowFinder {
 
         switch event.keyCode {
         case 53: // esc
+            // With a card in the air, Esc puts it back and leaves the list open.
+            if model.drag.takeEscape() || isMovingWindow { return true }
             close()
             return true
         case 36, 76: // return, enter
@@ -647,11 +774,33 @@ final class WindowFinder {
 
     /// Does `action` to the window, then asks for the list again a moment later, because an app can refuse
     /// (a document with unsaved changes) and the list should show what really happened.
+    /// What was chosen in a card's panel. The list stays open, except to go to the window.
+    private func perform(_ action: CardAction, on item: WindowItem) {
+        switch action {
+        case .go: commit(item: item)
+        case .minimize: act(on: item, removing: false, WindowActions.minimize)
+        case .hide: act(on: item, removing: false, WindowActions.hide)
+        case .close: act(on: item, removing: true, WindowActions.close)
+        case .closeOthers: CardAction.others(of: item, in: model.windowItems).forEach { act(on: $0, removing: true, WindowActions.close) }
+        case .quit:
+            WindowActions.quit(item)
+            ([item] + CardAction.others(of: item, in: model.windowItems)).forEach { model.remove(id: $0.id) }
+            refreshList(after: 0.8)
+            // An app can take a while to go, and the keyboard goes with it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.takeKeyboard() }
+        }
+    }
+
     private func act(on item: WindowItem?, removing: Bool, _ action: (WindowItem) -> Void) {
         guard let item else { return }
         action(item)
         if removing { model.remove(id: item.id) }
         refreshList(after: 0.45)
+    }
+
+    /// Closing, hiding or quitting can leave no window with the keyboard; the list, still open, takes it back.
+    private func takeKeyboard() {
+        if isShown { panel?.makeKey() }
     }
 
     private func refreshList(after delay: TimeInterval) {
@@ -665,6 +814,7 @@ final class WindowFinder {
                 await MainActor.run { [weak self] in
                     guard let self, self.isShown, self.session == current else { return }
                     self.model.replace(items: items)
+                    self.takeKeyboard()
                 }
             }
         }

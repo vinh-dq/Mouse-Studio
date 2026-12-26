@@ -184,6 +184,21 @@ tabs. Names are shown whole, over up to two lines. When you type, what doesn't m
 with nothing listed shrinks to its title. A browser window's desktop is found from where the window is on screen; one that
 can't be matched is listed first, under "Unknown desktop", and a minimized one under "Minimized or hidden".
 
+**Move a window to another desktop** (macOS 27): drag its card onto another desktop, on this display or another one. The
+list stays open, so you can put several windows in order, and you stay on the desktop you were on. Hold the card at the
+left or right edge to reach desktops out of view; let go outside the desktops, or press Esc, to cancel. An app with only
+the one window moves straight away. Otherwise macOS has to change desktops for about a second to take it there: with
+Screen Recording allowed a still picture of the screen is held over that, so only the card is seen to move; without it
+the desktops are seen to slide past. It needs
+**Move left a space** and **Move right a space** switched on in System Settings → Keyboard → Keyboard Shortcuts → Mission
+Control (they are by default). Full screen, minimized, hidden and "all desktops" windows stay where they are. The card you moved stands first on its new desktop, marked "Just moved", while the other cards keep their places; it stays first until you use that window. This relies
+on private macOS calls, so a macOS update can break it.
+
+**Actions on a window.** Right-click a card (or Control-click it, or press ⌘K on the chosen one) for a small panel: go to the
+window, minimize it, hide its app, close it, close the app's other windows, or quit the app. Choose with the mouse, or with
+the arrow keys and ↩. Anything that takes more than that one window has to be chosen twice. It works for windows on other
+desktops without going there.
+
 #### Find Tabs
 
 <img src="docs/images/finder-tabs.png" width="640" alt="The tab list, grouped by browser window">

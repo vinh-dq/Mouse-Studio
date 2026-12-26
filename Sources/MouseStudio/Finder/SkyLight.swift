@@ -14,6 +14,18 @@ enum SkyLight {
 
     typealias WindowIsOrderedIn = @convention(c) (Int32, UInt32, UnsafeMutablePointer<Bool>) -> CGError
 
+    /// Assigns a running app to a desktop (its windows go there); desktop 0 ends the assignment.
+    typealias AssignToSpace = @convention(c) (Int32, pid_t, UInt64) -> Int32
+    /// Asks the Dock to hold a window as it holds one being dragged (1), or to let go of it (2).
+    typealias DragWindow = @convention(c) (Int32, UInt32) -> Void
+    typealias HotKeyValue = @convention(c) (UInt32, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt32>) -> CGError
+    typealias HotKeyEnabled = @convention(c) (UInt32) -> Bool
+
+    typealias SpaceCreate = @convention(c) (Int32, Int32, CFDictionary?) -> Int
+    typealias SpaceSetLevel = @convention(c) (Int32, Int, Int32) -> Int32
+    typealias ShowSpaces = @convention(c) (Int32, CFArray) -> Int32
+    typealias SpaceAddWindows = @convention(c) (Int32, Int, CFArray, Int32) -> Int32
+
     private static let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
 
     private static func symbol<T>(_ name: String, as type: T.Type) -> T? {
@@ -27,6 +39,34 @@ enum SkyLight {
     static let setCurrentSpace = symbol("CGSManagedDisplaySetCurrentSpace", as: SetCurrentSpace.self)
     static let copySpacesForWindows = symbol("CGSCopySpacesForWindows", as: CopySpacesForWindows.self)
     static let windowIsOrderedIn = symbol("SLSWindowIsOrderedIn", as: WindowIsOrderedIn.self)
+
+    static let assignToSpace = symbol("SLSProcessAssignToSpace", as: AssignToSpace.self)
+    static let hotKeyValue = symbol("SLSGetSymbolicHotKeyValue", as: HotKeyValue.self)
+    static let hotKeyEnabled = symbol("SLSIsSymbolicHotKeyEnabled", as: HotKeyEnabled.self)
+    /// In HIServices, not SkyLight: looked up among everything the app has loaded.
+    static let dragWindow = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CoreDockSendDragWindowMessage")
+        .map { unsafeBitCast($0, to: DragWindow.self) }
+
+    /// A space of this app's own, drawn over every desktop and left alone when they change; nil when macOS
+    /// doesn't offer the calls.
+    private static let overlaySpace: Int? = {
+        guard let connection = mainConnection?(),
+              let create = symbol("SLSSpaceCreate", as: SpaceCreate.self),
+              let setLevel = symbol("SLSSpaceSetAbsoluteLevel", as: SpaceSetLevel.self),
+              let show = symbol("SLSShowSpaces", as: ShowSpaces.self) else { return nil }
+        let space = create(connection, 1, nil)
+        guard space != 0 else { return nil }
+        _ = setLevel(connection, space, 100)
+        _ = show(connection, [space] as CFArray)
+        return space
+    }()
+
+    /// Puts one of this app's windows there.
+    static func keepAboveDesktops(_ windowNumber: Int) {
+        guard windowNumber > 0, let connection = mainConnection?(), let space = overlaySpace,
+              let add = symbol("SLSSpaceAddWindowsAndRemoveFromSpaces", as: SpaceAddWindows.self) else { return }
+        _ = add(connection, space, [windowNumber] as CFArray, 7)
+    }
 
     /// Whether the window server still shows this window on a desktop, this one or another. Closing a window often
     /// only takes it out (the app keeps it for later), and then this is false; it is also false for a window that no

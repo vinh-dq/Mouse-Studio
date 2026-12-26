@@ -34,6 +34,8 @@ final class WindowFocusTracker {
     private(set) var recency = WindowRecency()
     private var observers: [pid_t: AXObserver] = [:]
     private var tokens: [NSObjectProtocol] = []
+    /// Set while a window is being moved, when focus jumps about without you.
+    var isPaused = false
 
     func start() {
         guard tokens.isEmpty else { return }
@@ -59,7 +61,7 @@ final class WindowFocusTracker {
 
     /// Reads which window has the focus now.
     func refresh() {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        guard !isPaused, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let pid = app.processIdentifier
         // An app launched before Mouse Studio was allowed Accessibility, or too young to be asked then, is picked up here.
         observe(pid)

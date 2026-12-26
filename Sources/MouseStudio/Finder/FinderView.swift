@@ -381,6 +381,8 @@ private struct FooterBar: View {
                     Hint(keys: ["↩"], text: "Switch")
                 }
                 Hint(keys: ["↑", "↓", "←", "→"], text: "Select")
+                if model.canMoveWindows && model.mode == .windows && !model.overview.isFlat { Hint(keys: ["Drag"], text: "Move") }
+                if model.mode == .windows { Hint(keys: ["⌘K"], text: "Actions") }
                 Hint(keys: ["⌘W"], text: "Close")
                 if model.tabsEnabled { Hint(keys: ["⇥"], text: model.mode == .tabs ? "Windows" : "Tabs") }
                 Hint(keys: ["esc"], text: "Cancel")

@@ -117,6 +117,26 @@ final class FinderModel: ObservableObject {
     private(set) var hostWindow: [String: String] = [:]
     /// Pages picked in the tabs list since Mouse Studio started, latest first (kept in memory only).
     var recentTabURLs: [String] = []
+    /// The card being dragged to another desktop.
+    let drag = CardDrag()
+    /// Whether cards can be dragged between desktops on this Mac.
+    var canMoveWindows = false
+    /// The window on its way to another desktop.
+    @Published private(set) var moving: (id: String, target: SpaceKey)?
+    /// Why the last drag did nothing; goes away by itself.
+    @Published private(set) var notice: String?
+    private var noticeTimer: DispatchWorkItem?
+    /// The desktops as they were when a move began: while it runs, other desktops show for a moment.
+    private var frozenLayout: [[SpaceColumnInfo]]?
+    var onDragStart: (() -> Void)?
+    var onMove: ((WindowItem, SpaceKey) -> Void)?
+    /// Windows dragged to a desktop, latest first: each stands first there until it is used (or goes elsewhere), so
+    /// it is where you look for it. Kept from one opening to the next, in memory only.
+    private var placed: [(id: String, key: SpaceKey)] = []
+    /// The window just dragged, marked on its card until the list closes.
+    @Published private(set) var justMoved: String?
+    /// A card has been dragged in this opening: lists read from now on keep the order on screen.
+    private var keepsOrder = false
     /// The windows used before this opening, for the "recent" row of the windows.
     var windowRecency = WindowRecency()
     static let recentCount = 5
@@ -172,6 +192,167 @@ final class FinderModel: ObservableObject {
         return rows.flatMap { $0 }.compactMap { byID[$0] }
     }
 
+    // MARK: Actions on a card
+
+    /// The panel a right-click opens on a window's card; nil when closed.
+    @Published private(set) var actionPanel: CardActionPanelState?
+    var onCardAction: ((CardAction, WindowItem) -> Void)?
+    var onActionsOpened: (() -> Void)?
+
+    /// Where each card is in the view of the desktops, as last drawn.
+    var cardFrames: [String: CGRect] = [:]
+
+    /// The card's place, or the middle of the view when it isn't known (scrolled away, not drawn yet).
+    func cardFrame(of id: String) -> CGRect {
+        cardFrames[id] ?? CGRect(x: drag.width / 2, y: drag.height / 2, width: 0, height: 0)
+    }
+
+    var actionItem: WindowItem? { actionPanel.flatMap { state in windowItems.first { $0.id == state.itemID } } }
+
+    func openActions(for item: WindowItem, at anchor: CGRect) {
+        guard mode == .windows, !drag.isActive, moving == nil else { return }
+        onActionsOpened?()
+        interacted = true
+        select(item.id)
+        actionPanel = CardActionPanelState(itemID: item.id, anchor: anchor)
+    }
+
+    func closeActions() {
+        actionPanel = nil
+    }
+
+    /// A tile was clicked, or chosen with the keyboard. One that takes more than this window has to be chosen twice.
+    func choose(_ action: CardAction) {
+        guard let item = actionItem, action.isAvailable(for: item, among: windowItems) else { return }
+        if action.needsConfirming(for: item, among: windowItems), actionPanel?.armed != action {
+            actionPanel?.focus = action
+            actionPanel?.armed = action
+            return
+        }
+        actionPanel = nil
+        onCardAction?(action, item)
+    }
+
+    /// The pointer is over a tile: it takes the highlight, and a choice waiting to be confirmed elsewhere is dropped.
+    func pointAtAction(_ action: CardAction) {
+        guard let state = actionPanel, state.focus != action else { return }
+        actionPanel?.focus = action
+        if state.armed != action { actionPanel?.armed = nil }
+    }
+
+    /// Arrow keys over the tiles, three to a row, stepping past the ones that don't apply.
+    func moveActionFocus(dx: Int, dy: Int) {
+        guard let state = actionPanel, let item = actionItem, var index = CardAction.allCases.firstIndex(of: state.focus) else { return }
+        let all = CardAction.allCases
+        while true {
+            let column = index % 3 + dx, row = index / 3 + dy
+            guard (0..<3).contains(column), (0..<all.count / 3).contains(row) else { return }
+            index = row * 3 + column
+            if all[index].isAvailable(for: item, among: windowItems) { break }
+        }
+        actionPanel?.focus = all[index]
+        actionPanel?.armed = nil
+    }
+
+    // MARK: Dragging between desktops
+
+    /// The card was picked up and moved. False when this window can't be dragged (the reason is shown).
+    func dragChanged(_ item: WindowItem, to point: CGPoint) {
+        guard !drag.isCancelled else { return }
+        if drag.isActive { return drag.move(to: point) }
+        closeActions()
+        onDragStart?()
+        guard moving == nil else {
+            show(notice: String(localized: "Still moving the last window. Try again in a moment."))
+            drag.begin(item, at: point)
+            drag.cancel()
+            return
+        }
+        if let refusal = DropRule.refusal(toDrag: item, in: overview.allColumns) {
+            show(notice: refusal.message)
+            drag.begin(item, at: point)
+            drag.cancel()
+            return
+        }
+        dismissNotice()
+        interacted = true
+        drag.begin(item, at: point)
+    }
+
+    func dragEnded() {
+        defer { drag.released() }
+        guard let drop = drag.end(), let column = overview.allColumns.first(where: { $0.id == drop.column }) else { return }
+        switch DropRule.verdict(for: drop.item, on: column, in: overview.allColumns) {
+        case .nothing: break
+        case .refuse(let reason): show(notice: reason.message)
+        case .accept(let key):
+            guard moving == nil else { return }
+            onMove?(drop.item, key)
+        }
+    }
+
+    /// `items` in the order `shown` has them; ones not shown yet come after, in their own order.
+    static func ordered(_ items: [WindowItem], like shown: [WindowItem]) -> [WindowItem] {
+        let place = Dictionary(shown.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return items.enumerated().sorted {
+            (place[$0.element.id] ?? shown.count + $0.offset) < (place[$1.element.id] ?? shown.count + $1.offset)
+        }.map(\.element)
+    }
+
+    /// The list with the dragged windows first, each only while it is still on the desktop it was dragged to.
+    private func placedFirst(_ items: [WindowItem]) -> [WindowItem] {
+        var targets = placed
+        if let moving {
+            targets.removeAll { $0.id == moving.id }
+            targets.insert((moving.id, moving.target), at: 0)
+        }
+        let first = targets.compactMap { entry in items.first { $0.id == entry.id && $0.spaceKey == entry.key } }
+        let ids = Set(first.map(\.id))
+        return first + items.filter { !ids.contains($0.id) }
+    }
+
+    /// Shows the card on its new desktop at once, before the window is there.
+    func beginMove(_ item: WindowItem, to target: SpaceKey) {
+        frozenLayout = spaceLayout()
+        moving = (item.id, target)
+        keepsOrder = true
+        justMoved = item.id
+        rebuildOverview()
+        // The moved card is the chosen one, so the arrows and ↩ carry on from it.
+        refilter(keeping: item.id)
+    }
+
+    /// The move is over. After a failure the card goes back and the reason is shown.
+    func endMove(_ failure: WindowMoveFailure?) {
+        guard let move = moving else { return }
+        frozenLayout = nil
+        moving = nil
+        if failure == nil, let index = windowItems.firstIndex(where: { $0.id == move.id }) {
+            windowItems[index].spaceKey = move.target
+            placed.removeAll { $0.id == move.id }
+            placed.insert((move.id, move.target), at: 0)
+            if placed.count > 20 { placed.removeLast() }
+        } else if failure != nil {
+            justMoved = nil
+        }
+        rebuildOverview()
+        refilter(keeping: selected?.id)
+        if let failure { show(notice: failure.message) }
+    }
+
+    func show(notice text: String) {
+        noticeTimer?.cancel()
+        notice = text
+        let work = DispatchWorkItem { [weak self] in self?.notice = nil }
+        noticeTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+
+    func dismissNotice() {
+        noticeTimer?.cancel()
+        notice = nil
+    }
+
     func begin(
         items: [WindowItem],
         releaseKey: String?,
@@ -186,6 +367,18 @@ final class FinderModel: ObservableObject {
         // A new opening starts clean: the size a switch froze last time is not carried over.
         lockedHeight = nil
         animatesResize = true
+        // A move still under way stays: it ends with `endMove` whether or not the list was closed meanwhile.
+        justMoved = moving?.id
+        keepsOrder = moving != nil
+        // Used since (in front, on a desktop that is showing): its place comes from that again. A window dragged away can
+        // still have the keyboard without being seen.
+        if let current = windowRecency.current, !placed.isEmpty {
+            let showing = Set(spaceLayout().flatMap { $0 }.filter(\.isVisible).map(\.key))
+            placed.removeAll { $0.id == "w\(current)" && showing.contains($0.key) }
+        }
+        drag.reset()
+        dismissNotice()
+        actionPanel = nil
         self.tabsEnabled = tabsEnabled
         self.cardSize = cardSize
         self.bodyBudget = bodyBudget
@@ -216,6 +409,9 @@ final class FinderModel: ObservableObject {
     }
 
     func clear() {
+        drag.reset()
+        dismissNotice()
+        actionPanel = nil
         windowItems = []
         tabItems = []
         tabNotices = []
@@ -238,9 +434,12 @@ final class FinderModel: ObservableObject {
 
     /// A fresh list (after a window was closed, say): the query and the selected window are kept where possible.
     func replace(items: [WindowItem]) {
-        windowItems = items
+        // Visiting desktops to move a window reshuffles what macOS reports; the cards stay where they are.
+        windowItems = keepsOrder ? Self.ordered(items, like: windowItems) : items
         fold(items)
         loading.remove(.windows)
+        // The window the panel is for has gone.
+        if let id = actionPanel?.itemID, !windowItems.contains(where: { $0.id == id }) { actionPanel = nil }
         rebuildOverview()
         if mode == .windows {
             // Until the user does something, the list may still be a cached one; the choice follows the fresh order.
@@ -289,6 +488,7 @@ final class FinderModel: ObservableObject {
     /// Switches between windows and tabs. What was typed stays.
     func setMode(_ new: FinderMode) {
         guard new != mode else { return }
+        actionPanel = nil
         // Switching keeps the popup as it is: no opening or closing while the other list comes in.
         animatesResize = false
         // The popup keeps the size it has: the other list (still loading, no notices, no rail…) must not resize it.
@@ -443,6 +643,7 @@ final class FinderModel: ObservableObject {
     /// The pointer is over a window. Ignored until the pointer really moves, so a list that opens under a resting
     /// pointer doesn't select whatever is there.
     func hover(_ item: WindowItem) {
+        guard actionPanel == nil else { return }
         if !pointerMoved {
             let now = NSEvent.mouseLocation
             guard hypot(now.x - openedPointer.x, now.y - openedPointer.y) > 3 else { return }
@@ -501,7 +702,15 @@ final class FinderModel: ObservableObject {
 
     private func rebuildOverview() {
         let started = Date()
-        let built = DesktopOverview.build(layout: spaceLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
+        var items = self.items
+        var windowItems = self.windowItems
+        // The window on its way is drawn where it is going, whatever a list read meanwhile says.
+        if let moving {
+            for index in items.indices where items[index].id == moving.id { items[index].spaceKey = moving.target }
+            for index in windowItems.indices where windowItems[index].id == moving.id { windowItems[index].spaceKey = moving.target }
+        }
+        if mode == .windows { items = placedFirst(items) }
+        let built = DesktopOverview.build(layout: frozenLayout ?? spaceLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
         overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode, windows: windowItems)
         hostWindow = [:]
         for column in overview.allColumns {

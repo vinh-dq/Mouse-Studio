@@ -176,6 +176,20 @@ mờ đi nhưng vẫn hiện, và màn hình nền không có kết quả thu l�
 được xác định từ vị trí cửa sổ trên màn hình; cửa sổ nào không khớp được nằm đầu tiên, ở mục "Chưa rõ màn hình nền", còn cửa sổ
 đã thu nhỏ nằm ở "Đã thu nhỏ hoặc ẩn".
 
+**Chuyển cửa sổ sang màn hình nền khác** (macOS 27): kéo thẻ cửa sổ thả vào màn hình nền khác, trên cùng màn hình hoặc màn
+hình ngoài. Danh sách vẫn mở nên bạn sắp xếp được nhiều cửa sổ liên tiếp, và bạn vẫn ở màn hình nền đang đứng. Giữ thẻ ở mép
+trái hoặc phải để tới các màn hình nền chưa hiện; thả ra ngoài vùng màn hình nền, hoặc bấm Esc, để huỷ. App chỉ có một cửa sổ
+chuyển đi ngay. Trường hợp khác macOS phải đổi màn hình nền khoảng một giây để đưa cửa sổ sang: khi đã cho phép Ghi màn
+hình, một ảnh chụp đứng yên được phủ lên trên, nên bạn chỉ thấy thẻ chuyển chỗ; nếu chưa cho phép, bạn sẽ thấy màn hình
+nền lướt qua. Cần bật **Move left a space** và
+**Move right a space** trong Cài đặt hệ thống → Bàn phím → Phím tắt → Mission Control (mặc định đang bật). Cửa sổ toàn màn
+hình, đã thu nhỏ, đã ẩn hoặc hiện trên mọi màn hình nền không chuyển được. Thẻ vừa chuyển đứng đầu màn hình nền mới, có nhãn "Vừa chuyển", các thẻ khác giữ nguyên chỗ; nó đứng đầu cho tới khi bạn dùng cửa sổ đó. Tính năng dựa trên lệnh ẩn của macOS, nên bản cập
+nhật macOS có thể làm nó ngừng hoạt động.
+
+**Thao tác trên cửa sổ.** Nhấp chuột phải vào thẻ (hoặc Control-click, hoặc bấm ⌘K với thẻ đang chọn) để mở bảng nhỏ: tới
+cửa sổ, thu nhỏ, ẩn app, đóng, đóng các cửa sổ khác của app, hoặc thoát app. Chọn bằng chuột, hoặc bằng phím mũi tên và ↩.
+Thao tác ảnh hưởng nhiều hơn một cửa sổ phải bấm hai lần. Dùng được cả với cửa sổ ở màn hình nền khác mà không phải chuyển tới.
+
 #### Tìm tab
 
 <img src="docs/images/vi/finder-tabs.png" width="640" alt="Danh sách tab, xếp theo cửa sổ trình duyệt">
