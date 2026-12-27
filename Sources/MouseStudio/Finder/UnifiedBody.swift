@@ -457,11 +457,11 @@ private struct DesktopSection: View {
                 .layoutPriority(1)
             if column.isHere {
                 Tag(text: String(localized: "Here"), emphasized: true)
-            } else if column.isBuiltIn == false, let display = column.display {
-                Tag(text: display, emphasized: false)
             } else if column.isShown {
                 Tag(text: String(localized: "On screen"), emphasized: false)
             }
+            // With more than one display the numbers repeat: each says whose it is.
+            if let display = column.displayLabel { Tag(text: display, emphasized: false) }
             Spacer(minLength: 0)
             if let listed, column.count > 0 {
                 Text("\(listed) / \(column.count)")

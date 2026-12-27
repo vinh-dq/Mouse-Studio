@@ -175,8 +175,8 @@ final class FinderModel: ObservableObject {
     /// Adds a desktop to a display (0 = the first).
     var onAddDesktop: ((Int) -> Void)?
     var onRemoveDesktop: ((DesktopOverview.Column) -> Void)?
-    /// Puts a desktop at a place among those of its display.
-    var onReorderDesktop: ((DesktopOverview.Column, Int) -> Void)?
+    /// Puts a desktop on a display (0 = the first), at a place among its desktops.
+    var onReorderDesktop: ((DesktopOverview.Column, Int, Int) -> Void)?
     /// Desktops added and removed since the list opened, shown as done from the click on.
     private(set) var desktopEdits: [DesktopEdit] = []
     /// The desktops the added ones turned out to be.
@@ -840,6 +840,11 @@ final class FinderModel: ObservableObject {
             for index in items.indices where items[index].id == moving.id { items[index].spaceKey = moving.target }
             for index in windowItems.indices where windowItems[index].id == moving.id { windowItems[index].spaceKey = moving.target }
         }
+        // A desktop taken to another display is still the same one, with the windows it had.
+        let layout = currentLayout()
+        let keys = Dictionary(layout.flatMap { $0 }.map { ($0.key.id, $0.key) }, uniquingKeysWith: { first, _ in first })
+        for index in items.indices { if let key = items[index].spaceKey, let now = keys[key.id] { items[index].spaceKey = now } }
+        for index in windowItems.indices { if let key = windowItems[index].spaceKey, let now = keys[key.id] { windowItems[index].spaceKey = now } }
         // Lists read before a desktop was gone still have its windows there.
         for case .remove(let key, let target) in desktopEdits.map(\.kind) {
             let gone = realKey(key) ?? key, there = realKey(target) ?? target
@@ -847,7 +852,7 @@ final class FinderModel: ObservableObject {
             for index in windowItems.indices where windowItems[index].spaceKey == gone { windowItems[index].spaceKey = there }
         }
         if mode == .windows { items = placedFirst(items) }
-        let built = DesktopOverview.build(layout: currentLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
+        let built = DesktopOverview.build(layout: layout, items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
         mapColumns = built.allColumns
         overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode, windows: windowItems)
         hostWindow = [:]

@@ -147,11 +147,16 @@ final class WindowFinder {
         model.canEditDesktops = DesktopEditor.isSupported || FinderDemo.isActive
         model.onAddDesktop = { [unowned self] display in addDesktop(toDisplay: display) }
         model.onRemoveDesktop = { [unowned self] column in removeDesktop(column) }
-        model.onReorderDesktop = { [unowned self] column, index in
+        model.onReorderDesktop = { [unowned self] column, display, index in
             guard let shown = column.key, let key = model.realKey(shown), !isMovingWindow, !FinderDemo.isActive else { return }
-            if !DesktopEditor.move(key, to: index) { model.show(notice: String(localized: "The desktops couldn’t be put in that order.")) }
+            if !DesktopEditor.move(key, to: index, onDisplay: display) { model.show(notice: String(localized: "The desktops couldn’t be put in that order.")) }
             cache = nil
             model.desktopsChanged()
+            guard display != column.displayIndex else { return }
+            // Another desktop may have come up in its place, and taken the keyboard.
+            panel?.makeKey()
+            refreshList(after: 0.3)
+            loadWallpapers()
         }
         // Once a card is picked up, letting go of the key that opened the list must not switch windows.
         model.onDragStart = { [unowned self] in

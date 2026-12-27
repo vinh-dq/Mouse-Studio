@@ -337,6 +337,7 @@ T = {
 'Minimized or hidden':'Đã thu nhỏ hoặc ẩn',
 'You are here':'Bạn đang ở đây',
 'On screen':'Đang hiển thị',
+'Built-in':'Màn hình Mac',
 'Empty':'Trống',
 'Show website logos':'Hiện logo trang web',
 "Asks Google's favicon service for each website's logo, sending only the site name (such as docs.google.com), never the full address and never from a private window. Logos are kept on this Mac, so each site is asked about once.":'Hỏi dịch vụ favicon của Google để lấy logo của từng trang web, chỉ gửi tên trang (ví dụ docs.google.com), không bao giờ gửi địa chỉ đầy đủ và không gửi từ cửa sổ riêng tư. Logo được lưu trên máy Mac này nên mỗi trang chỉ hỏi một lần.',

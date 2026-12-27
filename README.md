@@ -199,12 +199,12 @@ apps on it (a number means several windows). While you type, desktops with no ma
 | Click an app's icon | Go there, with that app in front |
 | Drop a window on it | The window moves there |
 | Click **+** (macOS 27) | Add a desktop |
-| Drag a desktop sideways (macOS 27) | Put it in another place |
+| Drag a desktop sideways (macOS 27) | Put it in another place, or on another display with its windows |
 | Point at a desktop and click **×** (macOS 27) | Remove it. Its windows go to the desktop on its left (from the first one, to its right); with windows on it, click twice |
 
 The wallpapers need **Screen Recording** access; without it the screens are plain. macOS only lets Mission Control add and
-remove desktops, so Mouse Studio opens it for a moment behind a still picture of the screen and presses its buttons. Desktops
-can be reordered within one display. All of this relies on private macOS calls, so a macOS update can break it.
+remove desktops, so Mouse Studio opens it for a moment behind a still picture of the screen and presses its buttons. With several displays,
+each group carries the name of its display, and the last desktop of a display stays there. All of this relies on private macOS calls, so a macOS update can break it.
 
 **Move a window to another desktop** (macOS 27): drag its card onto another desktop, on this display or another one. The
 list stays open, so you can put several windows in order, and you stay on the desktop you were on. Hold the card at the

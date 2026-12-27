@@ -739,16 +739,43 @@ struct DesktopMapTests {
         #expect(at(offsets[0] + width + 7) == 1)
     }
 
-    @Test("A dragged screen takes the nearest place of its display, and the others make room")
+    /// Two displays: three desktops (after a column that is none), then two. Each group ends with a plus.
+    private let displays: [Int?] = [nil, 0, 0, 0, 1, 1]
+    private let slots: [Int?] = [0, 1, 2, 3, nil, nil, 4, 5, nil]
+    private func destination(_ from: Int, _ moved: CGFloat, mayLeave: Bool = true) -> DesktopMap.Destination? {
+        let offsets = DesktopMap.offsets(startsDisplay: [false, false, false, false, true, false], plus: DesktopMap.plus)
+        return DesktopMap.destination(from: from, moved: moved, width: DesktopMap.tile.width, offsets: offsets, displays: displays, slots: slots, mayLeave: mayLeave)
+    }
+
+    @Test("A dragged screen takes the nearest place of its display")
     func reordering() {
-        typealias Reorder = DesktopMap.Reorder
-        #expect(Reorder.target(from: 1, moved: 50, step: 116, range: 0...3) == 1)
-        #expect(Reorder.target(from: 1, moved: 70, step: 116, range: 0...3) == 2)
-        #expect(Reorder.target(from: 1, moved: 900, step: 116, range: 0...3) == 3)
-        #expect(Reorder.target(from: 2, moved: -900, step: 116, range: 1...3) == 1)
-        let right = Reorder(from: 1, moved: 240, to: 3), left = Reorder(from: 2, moved: -230, to: 0)
-        #expect((0..<5).map { right.offset(of: $0, step: 116) } == [0, 240, -116, -116, 0])
-        #expect((0..<5).map { left.offset(of: $0, step: 116) } == [116, 116, -230, 0, 0])
+        #expect(destination(1, 50) == .init(display: 0, place: 0, slot: 1))
+        #expect(destination(1, 70) == .init(display: 0, place: 1, slot: 3))
+        #expect(destination(3, -900) == .init(display: 0, place: 0, slot: 1))
+        #expect(destination(0, 200) == nil)
+        // One that has to stay stops at the end of its display.
+        #expect(destination(1, 900, mayLeave: false) == .init(display: 0, place: 2, slot: 4))
+        #expect(destination(5, -900, mayLeave: false) == .init(display: 1, place: 0, slot: 6))
+    }
+
+    @Test("Dragged past the last one it goes to the other display, first, between or last")
+    func acrossDisplays() {
+        // The next display's first screen stands 205 further on than a neighbour would.
+        #expect(destination(3, 70)?.display == 0)
+        #expect(destination(3, 150) == .init(display: 1, place: 0, slot: 6))
+        #expect(destination(3, 240) == .init(display: 1, place: 1, slot: 7))
+        #expect(destination(3, 900) == .init(display: 1, place: 2, slot: 8))
+        #expect(destination(4, -120) == .init(display: 0, place: 3, slot: 4))
+        #expect(destination(4, -900) == .init(display: 0, place: 0, slot: 1))
+    }
+
+    @Test("What stands between the old place and the new one makes room")
+    func makingRoom() {
+        func shifts(_ dragged: Int, to slot: Int) -> [CGFloat] { (0..<9).map { DesktopMap.shift(of: $0, dragged: dragged, moved: 7, to: slot, step: 116) } }
+        #expect(shifts(1, to: 4) == [0, 7, -116, -116, 0, 0, 0, 0, 0])
+        // The plus and the divider go along.
+        #expect(shifts(3, to: 7) == [0, 0, 0, 7, -116, -116, -116, 0, 0])
+        #expect(shifts(6, to: 2) == [0, 0, 116, 116, 116, 116, 7, 0, 0])
     }
 
     @Test("A little dock shows five apps, and every app up to eighteen when open", arguments: [

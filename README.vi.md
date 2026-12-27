@@ -189,12 +189,12 @@ mờ đi nhưng vẫn hiện, và desktop không có kết quả thu lại còn 
 | Nhấn vào icon app | Tới desktop đó và đưa app lên trước |
 | Thả cửa sổ vào ô | Cửa sổ chuyển sang desktop đó |
 | Nhấn **+** (macOS 27) | Thêm desktop |
-| Kéo ô sang trái hoặc phải (macOS 27) | Đổi chỗ desktop |
+| Kéo ô sang trái hoặc phải (macOS 27) | Đổi chỗ desktop, hoặc đưa nó sang màn hình khác cùng các cửa sổ |
 | Rê chuột vào ô rồi nhấn **×** (macOS 27) | Xóa desktop. Cửa sổ chuyển sang desktop bên trái (với desktop đầu tiên là bên phải); nếu có cửa sổ thì phải nhấn hai lần |
 
 Hình nền cần quyền **Ghi màn hình**; không có quyền thì ô chỉ có màu trơn. macOS chỉ cho Mission Control thêm và xóa desktop,
-nên Mouse Studio mở nó thoáng qua phía sau một ảnh chụp màn hình rồi bấm nút giúp bạn. Chỉ đổi chỗ được các desktop trên cùng một
-màn hình. Tất cả dựa trên lệnh ẩn của macOS, nên bản cập nhật macOS có thể làm nó ngừng hoạt động.
+nên Mouse Studio mở nó thoáng qua phía sau một ảnh chụp màn hình rồi bấm nút giúp bạn. Khi có nhiều màn hình, mỗi nhóm có tên
+màn hình của nó, và desktop cuối cùng của một màn hình không rời đi được. Tất cả dựa trên lệnh ẩn của macOS, nên bản cập nhật macOS có thể làm nó ngừng hoạt động.
 
 **Chuyển cửa sổ sang desktop khác** (macOS 27): kéo thẻ cửa sổ thả vào desktop khác, trên cùng màn hình hoặc màn
 hình ngoài. Danh sách vẫn mở nên bạn sắp xếp được nhiều cửa sổ liên tiếp, và bạn vẫn ở desktop đang đứng. Giữ thẻ ở mép
