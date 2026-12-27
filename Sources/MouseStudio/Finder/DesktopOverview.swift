@@ -97,6 +97,8 @@ struct DesktopOverview {
         let groups: [Group]
         /// The display's name ("DELL U2723QE"), or "Display 2"; nil when there is only one display.
         var display: String? = nil
+        /// The same, but "Built-in" for the Mac's own screen, whose name is long and says no more.
+        var displayLabel: String? { display.map { isBuiltIn == true ? String(localized: "Built-in") : $0 } }
         /// The Mac's own screen (true), one plugged in (false); nil when there is one display or it is unknown.
         var isBuiltIn: Bool? = nil
         /// 0 for the first display, 1 for the next…
@@ -192,7 +194,7 @@ struct DesktopOverview {
                     title = list.first.map { String(localized: "\($0.appName) (full screen)") } ?? String(localized: "Full screen")
                 }
                 return Column(
-                    id: "\(space.key.display)-\(space.alias ?? space.key.id)", title: title,
+                    id: "\(space.alias ?? space.key.id)", title: title,
                     shortTitle: space.number.map { "\($0)" } ?? list.first?.appName,
                     isHere: space.key == here, isShown: space.isVisible && space.key != here,
                     groups: groups(list, tabs: mode == .tabs, column: "\(space.key.id)"),

@@ -108,48 +108,80 @@ struct DesktopMap: View {
         }
     }
 
+    private func isFirstOfDisplay(_ index: Int) -> Bool { index == 0 || columns[index].startsDisplay }
+
     private func scale(_ index: Int) -> CGFloat {
         guard let hovered, !isDragging, reorder == nil else { return 1 }
         return index == hovered ? Self.swell : abs(index - hovered) == 1 ? Self.swellBeside : 1
     }
 
-    /// A screen being dragged to another place in the row.
+    /// A screen being dragged to another place in the row, on its own display or another.
     struct Reorder: Equatable {
         let from: Int
         var moved: CGFloat
-        var to: Int
-
-        /// The place a screen dragged this far would take, within `range` (its display's desktops).
-        static func target(from: Int, moved: CGFloat, step: CGFloat, range: ClosedRange<Int>) -> Int {
-            min(max(range.lowerBound, from + Int((moved / step).rounded())), range.upperBound)
-        }
-
-        /// How far the screen at `index` stands from its place: the dragged one with the pointer, those between making room.
-        func offset(of index: Int, step: CGFloat) -> CGFloat {
-            if index == from { return moved }
-            if index > from, index <= to { return -step }
-            if index < from, index >= to { return step }
-            return 0
-        }
+        var to: Destination
     }
 
-    /// The places a desktop can be dragged to: those of its own display.
-    private func range(for index: Int) -> ClosedRange<Int> {
-        let same = columns.indices.filter { columns[$0].displayIndex == columns[index].displayIndex && columns[$0].key != nil }
-        return (same.first ?? index)...(same.last ?? index)
+    /// Where a dragged screen would be put.
+    struct Destination: Equatable {
+        let display: Int
+        /// Its place among the desktops of that display, once there.
+        let place: Int
+        /// What stands from here on in the row (see `Slot`) makes room for it.
+        let slot: Int
     }
 
-    private func dragged(_ index: Int, by moved: CGFloat, step: CGFloat, ended: Bool) {
+    /// Where the screen of column `from`, dragged this far, would go. `displays` has the display of each column, nil for one
+    /// that is no desktop; `slots` the column of each thing in the row, nil for a plus or a divider.
+    static func destination(from: Int, moved: CGFloat, width: CGFloat, offsets: [CGFloat], displays: [Int?], slots: [Int?], mayLeave: Bool) -> Destination? {
+        guard displays.indices.contains(from), let own = displays[from] else { return nil }
+        func columns(of display: Int) -> [Int] { displays.indices.filter { displays[$0] == display } }
+        func slot(_ column: Int) -> Int { slots.firstIndex(of: column) ?? 0 }
+        let center = offsets[from] + width / 2 + moved
+        var target = own
+        if mayLeave {
+            // From one display's desktops to the next is half-way between them.
+            for display in Set(displays.compactMap { $0 }) where display != own {
+                let row = columns(of: display)
+                guard let first = row.first, let last = row.last, let ownFirst = columns(of: own).first, let ownLast = columns(of: own).last else { continue }
+                if display > own, center > (offsets[ownLast] + width + offsets[first]) / 2, display > target || target == own { target = max(target, display) }
+                if display < own, center < (offsets[last] + width + offsets[ownFirst]) / 2 { target = min(target, display) }
+            }
+        }
+        let row = columns(of: target)
+        guard let first = row.first, let last = row.last else { return nil }
+        if target == own {
+            let index = min(max(first, from + Int((moved / (width + gap)).rounded())), last)
+            return Destination(display: own, place: index - first, slot: index > from ? slot(index) + 1 : slot(index))
+        }
+        let place = row.filter { offsets[$0] + width / 2 < center }.count
+        return Destination(display: target, place: place, slot: place < row.count ? slot(row[place]) : slot(last) + 1)
+    }
+
+    /// How far a thing in the row stands from its place while a screen is dragged: the screen with the pointer, what is
+    /// between its old place and the new one by one screen.
+    static func shift(of slot: Int, dragged: Int, moved: CGFloat, to target: Int, step: CGFloat) -> CGFloat {
+        if slot == dragged { return moved }
+        if slot > dragged, slot < target { return -step }
+        if slot < dragged, slot >= target { return step }
+        return 0
+    }
+
+    private func dragged(_ index: Int, by moved: CGFloat, width: CGFloat, offsets: [CGFloat], ended: Bool) {
         guard model.canEditDesktops, columns.indices.contains(index), columns[index].key != nil,
-              !model.isEditingDesktops, reorder == nil || reorder?.from == index else { return }
-        let range = range(for: index)
-        let target = Reorder.target(from: index, moved: moved, step: step, range: range)
+              !model.isEditingDesktops, reorder == nil || reorder?.from == index,
+              let target = Self.destination(from: index, moved: moved, width: width, offsets: offsets,
+                                            displays: columns.map { $0.key == nil ? nil : $0.displayIndex },
+                                            slots: slots.map { $0.kind == .screen ? $0.index : nil }, mayLeave: canRemove(columns[index])) else { return }
         guard ended else {
             hovered = nil
             reorder = Reorder(from: index, moved: moved, to: target)
             return
         }
-        if target != index { model.onReorderDesktop?(columns[index], target - range.lowerBound) }
+        let row = columns.indices.filter { columns[$0].key != nil && columns[$0].displayIndex == columns[index].displayIndex }
+        if target.display != columns[index].displayIndex || row.firstIndex(of: index) != target.place {
+            model.onReorderDesktop?(columns[index], target.display, target.place)
+        }
         reorder = nil
     }
 
@@ -164,15 +196,17 @@ struct DesktopMap: View {
         let plus = model.canEditDesktops ? Self.plus : 0
         let width = Self.tileWidth(startsDisplay: starts, available: model.panelWidth - 2 * FinderMetrics.bodyPadding, plus: plus)
         let places = Self.offsets(startsDisplay: starts, width: width, plus: plus)
-        let step = width + Self.gap
+        let step = width + Self.gap, row = slots, lifted = reorder.flatMap { moving in row.firstIndex { $0.kind == .screen && $0.index == moving.from } }
         let height = width * Self.tile.height / Self.tile.width
         HStack(alignment: .bottom, spacing: Self.gap) {
-            ForEach(slots) { slot in
+            ForEach(Array(row.enumerated()), id: \.element.id) { position, slot in
                 let index = slot.index, column = columns[index]
+                let shift = reorder.flatMap { moving in lifted.map { Self.shift(of: position, dragged: $0, moved: moving.moved, to: moving.to.slot, step: step) } } ?? 0
                 switch slot.kind {
                 case .divider:
                     Rectangle().fill(FinderStyle.hair.opacity(1.6)).frame(width: 1, height: height)
                         .frame(width: Self.divider).padding(.bottom, 21)
+                        .offset(x: shift)
                 case .screen:
                     DesktopScreen(
                         column: column, columns: columns, matched: matched, cards: drag, wallpaper: picture(of: column),
@@ -184,11 +218,12 @@ struct DesktopMap: View {
                             hovered = nil
                             model.onRemoveDesktop?(column)
                         } : nil,
-                        drag: { dragged(index, by: $0, step: step, ended: $1) }
+                        caption: reorder == nil && isFirstOfDisplay(index) ? column.displayLabel : nil,
+                        drag: { dragged(index, by: $0, width: width, offsets: places, ended: $1) }
                     ) { app in
                         if let app { model.onCommitItem?(app) } else { model.onOpenDesktop?(column) }
                     }
-                    .offset(x: reorder?.offset(of: index, step: step) ?? 0)
+                    .offset(x: shift)
                     .zIndex(reorder?.from == index ? 1 : 0)
                     .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                 case .plus:
@@ -196,6 +231,7 @@ struct DesktopMap: View {
                         hovered = nil
                         model.onAddDesktop?(column.displayIndex)
                     }
+                    .offset(x: shift)
                 }
             }
         }
@@ -358,6 +394,8 @@ private struct DesktopScreen: View {
     let isLifted: Bool
     /// Nil for one that can't be removed.
     let remove: (() -> Void)?
+    /// The name of its display, on the first of each.
+    let caption: String?
     /// How far it was dragged sideways, and whether it was let go.
     let drag: (CGFloat, Bool) -> Void
     /// Goes to the desktop, or to one of its windows.
@@ -379,7 +417,11 @@ private struct DesktopScreen: View {
                 .overlay(alignment: .bottom) { if !apps.isEmpty { dock(apps) } }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(Color.black.opacity(0.1), lineWidth: 1))
-                .overlay { if column.isHere { shape.strokeBorder(FinderStyle.accent, lineWidth: 2.5).padding(-3.5) } }
+                .overlay {
+                    if column.isHere { shape.strokeBorder(FinderStyle.accent, lineWidth: 2.5).padding(-3.5) }
+                    // What another display is showing.
+                    else if column.isShown { shape.strokeBorder(FinderStyle.accent.opacity(0.45), lineWidth: 1.5).padding(-3) }
+                }
                 .overlay(alignment: .topLeading) {
                     if isOpen, let remove { cross(hasWindows: !apps.isEmpty, remove).padding(6) }
                 }
@@ -391,6 +433,22 @@ private struct DesktopScreen: View {
                         .shadow(color: column.isHere ? FinderStyle.accent.opacity(0.4) : FinderStyle.shadow.opacity(0.22),
                                 radius: column.isHere ? 7 : 4, y: 3)
                 }
+            .overlay(alignment: .topLeading) {
+                if let caption {
+                    HStack(spacing: 4) {
+                        Image(systemName: column.isBuiltIn == true ? "laptopcomputer" : "display").font(.system(size: 9, weight: .semibold))
+                        Text(caption).font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                    }
+                    .foregroundStyle(FinderStyle.sub)
+                    .padding(.horizontal, 8)
+                    .frame(height: 18)
+                    .background(Capsule().fill(Color.white).shadow(color: FinderStyle.shadow.opacity(0.18), radius: 3, y: 1))
+                    .fixedSize()
+                    // On the edge of the tray.
+                    .offset(x: -4, y: -22)
+                    .allowsHitTesting(false)
+                }
+            }
             // The words change at once, in a box of one width that moves with the screen. Animated, the old and the new
             // name would slide over each other.
             ZStack {
@@ -457,7 +515,7 @@ private struct DesktopScreen: View {
         if isOpen, let app = apps.first(where: { $0.id == pointed }) {
             return app.windows > 1 ? app.name + " · " + String(localized: "\(app.windows) windows") : app.name
         }
-        let name = column.isBuiltIn == false && column.startsDisplay ? column.display ?? column.title : column.title
+        let name = column.title
         let font = NSFont.systemFont(ofSize: Self.labelSize, weight: column.isHere ? .bold : .medium)
         let fits = (name as NSString).size(withAttributes: [.font: font]).width <= size.width
         return fits ? name : column.shortTitle ?? name

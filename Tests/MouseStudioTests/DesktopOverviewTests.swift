@@ -54,15 +54,15 @@ struct DesktopOverviewTests {
         let windows = [window("a", title: "Docs", space: a)]
         let onSecond = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 200)
         #expect(onSecond.homeDisplay == 1)
-        #expect(onSecond.allColumns.first(where: \.isHere)?.id == "2-21")
+        #expect(onSecond.allColumns.first(where: \.isHere)?.id == "21")
         #expect(onSecond.allColumns.first(where: \.isHere)?.displayIndex == 1)
         let onFirst = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 100)
         #expect(onFirst.homeDisplay == 0)
-        #expect(onFirst.allColumns.first(where: \.isHere)?.id == "1-10")
+        #expect(onFirst.allColumns.first(where: \.isHere)?.id == "10")
         // An unknown display falls back to the window you came from.
         let unknown = DesktopOverview.build(layout: two, items: windows, windows: windows, mode: .windows, displays: displays, homeDisplayID: 999)
-        #expect(unknown.allColumns.first(where: \.isHere)?.id == "1-10")
-        #expect(onSecond.allColumns.filter(\.startsDisplay).map(\.id) == ["2-20"])
+        #expect(unknown.allColumns.first(where: \.isHere)?.id == "10")
+        #expect(onSecond.allColumns.filter(\.startsDisplay).map(\.id) == ["20"])
     }
 
     @Test func oneDesktopIsNotWorthShowing() {

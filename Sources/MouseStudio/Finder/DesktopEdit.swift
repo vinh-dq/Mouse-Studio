@@ -25,7 +25,10 @@ struct DesktopEdit: Equatable {
                 guard result.indices.contains(display) else { continue }
                 if let key = made[edit.id] {
                     // Not there any more: removed again since, so nothing stands for it.
-                    if let index = result[display].firstIndex(where: { $0.key.id == key.id }) { result[display][index].alias = edit.id }
+                    // On any display: it can have been taken to another.
+                    for place in result.indices {
+                        if let index = result[place].firstIndex(where: { $0.key.id == key.id }) { result[place][index].alias = edit.id }
+                    }
                 } else if let index = result[display].firstIndex(where: { new in
                     !known.contains(new.key.id) && new.alias == nil && !real.values.contains { $0.id == new.key.id }
                 }) {

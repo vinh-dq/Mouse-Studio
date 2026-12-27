@@ -20,15 +20,19 @@ enum DesktopEditor {
 
     // MARK: Order
 
-    /// Puts a desktop at `index` among those of its display, counted once it is there. False when macOS did not.
-    static func move(_ key: SpaceKey, to index: Int) -> Bool {
+    /// Puts a desktop at `index` among those of its display, or of another one, counted once it is there. macOS sets its
+    /// windows down at the same place on the other display. False when it did not.
+    static func move(_ key: SpaceKey, to index: Int, onDisplay other: Int? = nil) -> Bool {
         guard let moveSpace, let connection = SkyLight.mainConnection?(),
               let displays = SkyLight.copyDisplaySpaces?(connection)?.takeRetainedValue() as? [[String: Any]] else { return false }
         let layout = WindowSpaces.layout()
-        guard let display = layout.firstIndex(where: { $0.contains { $0.key.id == key.id } }), displays.indices.contains(display),
-              layout[display].indices.contains(index), let uuid = displays[display]["Display Identifier"] as? String,
+        guard let own = layout.firstIndex(where: { $0.contains { $0.key.id == key.id } }) else { return false }
+        let display = other ?? own
+        guard displays.indices.contains(display), layout.indices.contains(display),
+              (0..<(layout[display].count + (display == own ? 0 : 1))).contains(index), let uuid = displays[display]["Display Identifier"] as? String,
               moveSpace(connection, UInt64(key.id), uuid as CFString, Int32(index)) == .success else { return false }
-        return WindowSpaces.layout()[display].indices.contains(index) && WindowSpaces.layout()[display][index].key.id == key.id
+        let now = WindowSpaces.layout()
+        return now.indices.contains(display) && now[display].indices.contains(index) && now[display][index].key.id == key.id
     }
 
     // MARK: Adding and removing (off the main thread)
