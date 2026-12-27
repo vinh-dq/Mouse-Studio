@@ -16,6 +16,8 @@ struct SpaceColumnInfo: Sendable {
     let number: Int?
     /// The desktop this display is showing now.
     let isVisible: Bool
+    /// Stands for this desktop in views, when it was shown before it was there (see `DesktopEdit`).
+    var alias: Int?
 }
 
 /// A display as the user knows it: its name, and whether it is the Mac's own screen or one plugged in.

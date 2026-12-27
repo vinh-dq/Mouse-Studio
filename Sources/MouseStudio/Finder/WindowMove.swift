@@ -91,6 +91,15 @@ struct WindowMover {
         }
     }
 
+    /// Shows that desktop, and stays there. False when it can't be reached.
+    func open(_ target: SpaceKey) -> Bool {
+        guard let goal = place(of: target.id, in: system.layout()) else { return false }
+        if goal.column.isVisible { return true }
+        let putPointerBack = system.point(toDisplay: goal.display)
+        defer { putPointerBack() }
+        return travel(to: target.id, display: goal.display, settles: false)
+    }
+
     /// The desktop each display is showing.
     func showing() -> [Int?] {
         system.layout().map { $0.first(where: \.isVisible)?.key.id }
@@ -196,8 +205,8 @@ struct WindowMover {
         return layout.indices.contains(display) && layout[display].first(where: \.isVisible)?.key.id == id
     }
 
-    /// Changes desktop with empty hands, without the slide where possible.
-    private func travel(to target: Int, display: Int) -> Bool {
+    /// Changes desktop with empty hands, without the slide where possible. `settles`: another change comes straight after.
+    private func travel(to target: Int, display: Int, settles: Bool = true) -> Bool {
         var ignored = 0
         // More tries than there are desktops, for a late swipe that steps past.
         for _ in 0..<24 {
@@ -210,6 +219,7 @@ struct WindowMover {
             }
             ignored = stepped ? 0 : ignored + 1
             if ignored >= 3 { break }
+            if !settles, isShowing(target, display: display) { return true }
             // macOS drops a change asked for while the last one is still being made.
             system.pause(0.05)
         }

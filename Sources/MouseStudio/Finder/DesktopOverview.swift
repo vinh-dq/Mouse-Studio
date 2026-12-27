@@ -88,6 +88,8 @@ struct DesktopOverview {
     struct Column: Identifiable {
         let id: String
         let title: String
+        /// What the map says where the whole title has no room: the number, or the app that fills the screen.
+        var shortTitle: String? = nil
         /// Where you are: the desktop of the window you came from.
         let isHere: Bool
         /// Another display's desktop that is on screen now.
@@ -190,7 +192,8 @@ struct DesktopOverview {
                     title = list.first.map { String(localized: "\($0.appName) (full screen)") } ?? String(localized: "Full screen")
                 }
                 return Column(
-                    id: "\(space.key.display)-\(space.key.id)", title: title,
+                    id: "\(space.key.display)-\(space.alias ?? space.key.id)", title: title,
+                    shortTitle: space.number.map { "\($0)" } ?? list.first?.appName,
                     isHere: space.key == here, isShown: space.isVisible && space.key != here,
                     groups: groups(list, tabs: mode == .tabs, column: "\(space.key.id)"),
                     key: space.key, isFullScreen: space.number == nil, isVisible: space.isVisible
@@ -203,7 +206,7 @@ struct DesktopOverview {
                                           groups: groups(unknown, tabs: mode == .tabs, column: "unknown")), at: 0)
                 }
                 if !onNone.isEmpty {
-                    columns.insert(Column(id: "none", title: String(localized: "Minimized or hidden"), isHere: false, isShown: false,
+                    columns.insert(Column(id: "none", title: String(localized: "Minimized or hidden"), shortTitle: String(localized: "Minimized"), isHere: false, isShown: false,
                                           groups: groups(onNone, tabs: mode == .tabs, column: "none")), at: 0)
                 }
             }

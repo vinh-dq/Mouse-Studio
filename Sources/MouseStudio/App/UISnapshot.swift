@@ -11,13 +11,13 @@ enum UISnapshot {
     /// MS_GUIDE_GIF=/some/file.gif <a debug build of the app> (add `-AppleLanguages "(vi)"` for Vietnamese).
     @MainActor
     static func guide(into path: String) {
-        let period = 3.2, fps = 12.0, scenes = 4
+        let period = 3.2, fps = 12.0, scenes = 6
         let frames = Int(period * fps) * scenes
         let url = URL(fileURLWithPath: path) as CFURL
         guard let gif = CGImageDestinationCreateWithURL(url, UTType.gif.identifier as CFString, frames, nil) else { exit(1) }
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         for frame in 0..<frames {
-            let view = FinderGuide(windowsShortcut: "⌥⇥", tabsShortcut: nil, pictures: true, tabs: true, moves: true)
+            let view = FinderGuide(windowsShortcut: "⌥⇥", tabsShortcut: nil, pictures: true, tabs: true, moves: true, edits: true)
                 .environment(\.guideFrozenAt, Double(frame) / (period * fps))
                 .frame(width: 560)
                 .padding(10)

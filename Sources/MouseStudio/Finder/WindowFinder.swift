@@ -82,6 +82,26 @@ final class WindowFinder {
     private var scrollMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
     private let thumbnailer = WindowThumbnailer()
+    private var wallpaperTask: Task<Void, Never>?
+    private var desktopChanges: [DesktopChange] = []
+    /// The desktops made since the list opened, by the edit each was shown for.
+    private var madeDesktops: [Int: SpaceKey] = [:]
+    /// What was clicked while desktops were being changed: done as soon as that is over, the last click only.
+    private var afterDesktopChanges: (() -> Void)?
+    /// The session whose list is dissolving into the desktop it went to.
+    private var dissolving = 0
+
+    /// Takes the desktops' wallpapers afresh for the map; until they are in, it shows those of the last time.
+    private func loadWallpapers() {
+        guard !FinderDemo.isActive, WindowThumbnailer.hasAccess else { return }
+        wallpaperTask?.cancel()
+        wallpaperTask = Task { [weak self, thumbnailer] in
+            let pictures = await thumbnailer.wallpapers(width: DesktopMap.tile.width * DesktopMap.swell)
+            guard !Task.isCancelled, !pictures.isEmpty else { return }
+            // One that could not be taken this time keeps its last picture.
+            self?.model.wallpapers.merge(pictures) { $1 }
+        }
+    }
     private var prepareTask: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     /// Pictures taken since this opening. The ones kept from before are shown meanwhile and taken again.
@@ -120,8 +140,19 @@ final class WindowFinder {
         model.onCommit = { [unowned self] index in commit(index: index) }
         model.onCommitItem = { [unowned self] item in commit(item: item) }
         model.onDismiss = { [unowned self] in close() }
+        model.onPointDesktop = { [unowned self] column in prepareToOpen(column) }
+        model.onOpenDesktop = { [unowned self] column in open(desktop: column) }
         model.onSetMode = { [unowned self] mode in mode == .tabs ? showTabs() : showWindows() }
         model.canMoveWindows = MacDesktopSystem.isSupported
+        model.canEditDesktops = DesktopEditor.isSupported || FinderDemo.isActive
+        model.onAddDesktop = { [unowned self] display in addDesktop(toDisplay: display) }
+        model.onRemoveDesktop = { [unowned self] column in removeDesktop(column) }
+        model.onReorderDesktop = { [unowned self] column, index in
+            guard let shown = column.key, let key = model.realKey(shown), !isMovingWindow, !FinderDemo.isActive else { return }
+            if !DesktopEditor.move(key, to: index) { model.show(notice: String(localized: "The desktops couldn’t be put in that order.")) }
+            cache = nil
+            model.desktopsChanged()
+        }
         // Once a card is picked up, letting go of the key that opened the list must not switch windows.
         model.onDragStart = { [unowned self] in
             releaseSwitches = false
@@ -266,6 +297,7 @@ final class WindowFinder {
             return
         }
         guard releaseSwitches else { return }
+        if let desktop = model.pointedDesktop, desktop.key != nil, !isMovingWindow { return open(desktop: desktop) }
         // Mid-move there is no switching; letting go of the key still closes the list.
         if model.interacted && !isMovingWindow { commit(index: model.selection) } else { close() }
     }
@@ -377,6 +409,11 @@ final class WindowFinder {
         self.panel = panel
         panelTop = visible.maxY - visible.height * 0.035
         panel.setFrame(frame(for: model.contentHeight, on: screen), display: false)
+        // Opened while it was still leaving for another desktop.
+        if panel.ignoresMouseEvents { ScreenCurtain.shared.lower() }
+        panel.animations = [:]
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
         // Above the desktops rather than on one, so it doesn't slide away when a window is taken to another.
         if model.canMoveWindows { SkyLight.keepAboveDesktops(panel.windowNumber) }
@@ -399,6 +436,7 @@ final class WindowFinder {
         // The list of windows that can be captured is read once for each opening (a key hold has already started it).
         if showsPictures && prepareTask == nil && !FinderDemo.isActive { prepareTask = Task { await thumbnailer.prepare() } }
         if showsPictures && !FinderDemo.isActive { loadThumbnails() }
+        loadWallpapers()
     }
 
     // MARK: Tabs
@@ -564,8 +602,21 @@ final class WindowFinder {
     }
 
     func close() {
+        guard let closing = endShowing() else { return }
+        ScreenCurtain.shared.forgetPrepared()
+        model.isVisible = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.session == closing else { return }
+            self.panel?.orderOut(nil)
+            self.model.clear()
+        }
+    }
+
+    /// The list no longer listens to anything, though it is still there to be seen. Returns its session, to tell
+    /// whether it was opened again before it was gone; nil when it was not open.
+    private func endShowing() -> Int? {
         cancelPending()
-        guard isShown else { return }
+        guard isShown else { return nil }
         isShown = false
         isHolding = false
         session += 1
@@ -577,12 +628,7 @@ final class WindowFinder {
         scrollMonitor = nil
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
-        model.isVisible = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self, self.session == closing else { return }
-            self.panel?.orderOut(nil)
-            self.model.clear()
-        }
+        return closing
     }
 
     private func commit(index: Int) {
@@ -662,6 +708,13 @@ final class WindowFinder {
     }
 
     private func commit(item: WindowItem) {
+        if model.isEditingDesktops {
+            afterDesktopChanges = { [weak self] in
+                guard let self else { return }
+                commit(item: model.items.first { $0.id == item.id } ?? item)
+            }
+            return
+        }
         // A window in mid-move: switching now would change desktops under it.
         guard !isMovingWindow else { return }
         if settings.rememberChoices { (item.tab != nil ? tabHistory : history).record(query: model.query, item: item) }
@@ -670,9 +723,237 @@ final class WindowFinder {
             recentTabURLs.insert(tab.url, at: 0)
             if recentTabURLs.count > 12 { recentTabURLs.removeLast() }
         }
+        // On another desktop: gone to as a desktop itself is, without macOS's slide.
+        if let key = item.spaceKey, !item.isMinimized, !item.isAppHidden, !FinderDemo.isActive, DockSwipeSimulator.shared.isAvailable,
+           WindowSpaces.layout().contains(where: { $0.contains { $0.key == key && !$0.isVisible } }) {
+            return travel(to: key) { _ in item }
+        }
         close()
-        if item.tab == nil, let id = item.windowID { focusTracker.note(id) }
-        if item.tab != nil { BrowserTabs.switchTo(item) } else { WindowActions.focus(item) }
+        Self.bringUp(item, noting: focusTracker)
+    }
+
+    private static func bringUp(_ item: WindowItem, noting tracker: WindowFocusTracker) {
+        if item.tab != nil { return BrowserTabs.switchTo(item) }
+        if let id = item.windowID { tracker.note(id) }
+        WindowActions.focus(item)
+    }
+
+    /// The pointer came to a desktop in the map, or the choice to a window there: a click may follow, for which the screen's picture has to be ready.
+    private func prepareToOpen(_ column: DesktopOverview.Column) {
+        guard !FinderDemo.isActive, let key = column.key, !column.isVisible, let display = Self.display(of: key) else { return }
+        Task { [weak self] in
+            await ScreenCurtain.shared.prepare(for: display)
+            // Closed meanwhile without going anywhere: a picture of the whole screen is not kept for nothing.
+            if let self, !isShown, panel?.ignoresMouseEvents != true { ScreenCurtain.shared.forgetPrepared() }
+        }
+    }
+
+    private static func display(of key: SpaceKey) -> CGDirectDisplayID? {
+        guard let index = WindowSpaces.layout().firstIndex(where: { $0.contains { $0.key == key } }) else { return nil }
+        let displays = WindowSpaces.displays()
+        return displays.indices.contains(index) ? displays[index]?.id : nil
+    }
+
+    /// Goes to a desktop, an empty one too, and closes the list. The window in front there gets the keyboard.
+    private func open(desktop column: DesktopOverview.Column) {
+        if model.isEditingDesktops {
+            afterDesktopChanges = { [weak self] in
+                // By its id: it was perhaps still being made when it was clicked.
+                guard let self, let now = model.overview.allColumns.first(where: { $0.id == column.id }) else { return }
+                open(desktop: now)
+            }
+            return
+        }
+        guard !isMovingWindow, let key = column.key, key.id > 0 else { return }
+        // Hidden and minimized windows are on no desktop that shows them.
+        let windows = model.windowItems.filter { $0.spaceKey == key && !$0.isMinimized && !$0.isAppHidden }
+        guard !FinderDemo.isActive, !column.isVisible else {
+            close()
+            if !FinderDemo.isActive, let front = WindowActions.front(of: windows) { WindowActions.focus(front) }
+            return
+        }
+        travel(to: key) { WindowActions.front(of: $0 ? windows : []) ?? windows.first }
+    }
+
+    /// Goes to a desktop that is out of sight, and brings up the window `pick` names once there (it is told whether the
+    /// desktop was reached, and is called off the main thread).
+    ///
+    /// The desktops on the way would flash by, and macOS holds every animation still while it changes desktop. So the
+    /// list stays as it is, over a picture of the screen, until the desktop is there, and then both dissolve into it.
+    private func travel(to key: SpaceKey, bringing pick: @escaping @Sendable (Bool) -> WindowItem?) {
+        guard let closing = endShowing() else { return }
+        panel?.ignoresMouseEvents = true
+        let started = Date()
+        let displays = WindowSpaces.displays().map { $0?.id }
+        let display = Self.display(of: key)
+        // Should macOS never get there, the list still goes away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.dissolve(closing) }
+        Task { [weak self, moveQueue] in
+            if let display { await ScreenCurtain.shared.raise(over: display, usingPrepared: true) }
+            moveQueue.async {
+                // A frame for the picture to be on screen.
+                Thread.sleep(forTimeInterval: 0.02)
+                let reached = WindowMover(system: MacDesktopSystem(displays: displays)).open(key)
+                let window = pick(reached)
+                // In front already, it only lacks the keyboard. Giving it that holds up the screen for a moment, so it
+                // comes after the dissolving.
+                let isFront = reached && (window.map { item in item.windowID.map { WindowActions.isInFront($0, pid: item.pid) } ?? false } ?? true)
+                DispatchQueue.main.async { [weak self] in
+                    FinderLog.shared.note(String(format: "opened a desktop: %@ (%.0f ms)", reached ? "done" : "NOT reached", Date().timeIntervalSince(started) * 1000))
+                    guard let self else { return }
+                    // Opened again on the way: the change of desktop has taken the keyboard from the list.
+                    if isShown { panel?.makeKey() }
+                    let bring = { [weak self] in
+                        guard let self, !isShown, session == closing, let window else { return }
+                        Self.bringUp(window, noting: focusTracker)
+                    }
+                    if isFront { return dissolve(closing, then: bring) }
+                    // Raised out of sight, from behind others or from where macOS would not go by itself.
+                    bring()
+                    awaitFront(window, tries: 12) { [weak self] in self?.dissolve(closing) }
+                }
+            }
+        }
+    }
+
+    /// Calls `done` when the window is in front, or has had its time.
+    private func awaitFront(_ item: WindowItem?, tries: Int, then done: @escaping @MainActor () -> Void) {
+        if tries == 0 || item == nil || item?.windowID.map({ WindowActions.isInFront($0, pid: item?.pid ?? 0) }) == true { return done() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.awaitFront(item, tries: tries - 1, then: done) }
+    }
+
+    // MARK: Adding and removing desktops
+
+    private enum DesktopChange {
+        case add(edit: Int, display: Int)
+        case remove(edit: Int, SpaceKey, target: SpaceKey)
+    }
+
+    private func addDesktop(toDisplay display: Int) {
+        guard canChangeDesktops, let edit = model.beginAdding(toDisplay: display) else { return }
+        change(.add(edit: edit, display: display))
+    }
+
+    private func removeDesktop(_ column: DesktopOverview.Column) {
+        guard canChangeDesktops, let key = column.key, let edit = model.beginRemoving(key) else { return }
+        change(.remove(edit: edit.id, key, target: edit.target))
+    }
+
+    private var canChangeDesktops: Bool { isShown && !FinderDemo.isActive && (!isMovingWindow || model.isEditingDesktops) }
+
+    /// The list shows it done at once; here macOS is made to follow, one change after another.
+    private func change(_ change: DesktopChange) {
+        desktopChanges.append(change)
+        guard !model.isEditingDesktops else { return }
+        model.isEditingDesktops = true
+        isMovingWindow = true
+        focusTracker.isPaused = true
+        // As it is, macOS would take the list away while Mission Control is open.
+        panel?.collectionBehavior.remove(.transient)
+        panel?.collectionBehavior.insert(.stationary)
+        let screens = NSScreen.screens.compactMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) } }
+        Task { [weak self] in
+            // Mission Control holds up the drawing as it opens. The list has its own movement first.
+            try? await Task.sleep(for: .milliseconds(260))
+            for screen in screens { await ScreenCurtain.shared.raise(over: screen) }
+            try? await Task.sleep(for: .milliseconds(20))
+            self?.nextDesktopChange()
+        }
+    }
+
+    private func nextDesktopChange() {
+        guard !desktopChanges.isEmpty else { return endDesktopChanges() }
+        let change = desktopChanges.removeFirst()
+        let started = Date()
+        let displays = WindowSpaces.displays()
+        func real(_ key: SpaceKey) -> SpaceKey? { key.id < 0 ? madeDesktops[key.id] : key }
+        let edit: Int
+        let act: @Sendable () -> Bool
+        switch change {
+        case .add(let id, let display):
+            edit = id
+            let screen = displays.indices.contains(display) ? displays[display]?.id : nil
+            act = {
+                DesktopEditor.add(toDisplay: display, id: screen) { key in
+                    DispatchQueue.main.async { [weak self] in
+                        self?.madeDesktops[id] = key
+                        self?.desktopsWereChanged()
+                    }
+                }
+            }
+        case .remove(let id, let key, let target):
+            edit = id
+            guard let key = real(key), let target = real(target) else {
+                model.takeBack(edit: id)
+                return nextDesktopChange()
+            }
+            let screen = Self.display(of: key)
+            act = {
+                DesktopEditor.remove(key, target: target, display: screen) {
+                    DispatchQueue.main.async { [weak self] in self?.desktopsWereChanged() }
+                }
+            }
+        }
+        moveQueue.async {
+            let done = act()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return ScreenCurtain.shared.lower() }
+                FinderLog.shared.note(String(format: "desktops edited: %@ (%.0f ms)", done ? "done" : "FAILED", Date().timeIntervalSince(started) * 1000))
+                if !done, isShown {
+                    model.takeBack(edit: edit)
+                    if case .add = change { model.show(notice: String(localized: "The desktop couldn’t be added.")) }
+                    else { model.show(notice: String(localized: "The desktop couldn’t be removed.")) }
+                }
+                nextDesktopChange()
+            }
+        }
+    }
+
+    private func desktopsWereChanged() {
+        cache = nil
+        if isShown { model.desktopsChanged() }
+    }
+
+    private func endDesktopChanges() {
+        cache = nil
+        if isShown {
+            panel?.makeKey()
+            refreshList(after: 0)
+            loadWallpapers()
+        }
+        // Mission Control's windows are still flying back to their places.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return ScreenCurtain.shared.lower() }
+            // One more was asked for meanwhile: the curtain is still up for it.
+            guard desktopChanges.isEmpty else { return nextDesktopChange() }
+            ScreenCurtain.shared.dissolve(with: nil, duration: 0.12) {}
+            panel?.collectionBehavior.remove(.stationary)
+            panel?.collectionBehavior.insert(.transient)
+            isMovingWindow = false
+            model.isEditingDesktops = false
+            focusTracker.isPaused = false
+            madeDesktops = isShown ? madeDesktops : [:]
+            let next = afterDesktopChanges
+            afterDesktopChanges = nil
+            guard isShown else { return }
+            panel?.makeKey()
+            next?()
+        }
+    }
+
+    private func dissolve(_ closing: Int, then done: @escaping @MainActor () -> Void = {}) {
+        guard session == closing, dissolving != closing else { return }
+        dissolving = closing
+        ScreenCurtain.shared.dissolve(with: panel, duration: 0.16) { [weak self] in
+            guard let self, session == closing else { return }
+            panel?.orderOut(nil)
+            panel?.alphaValue = 1
+            panel?.ignoresMouseEvents = false
+            model.isVisible = false
+            model.clear()
+            ScreenCurtain.shared.forgetPrepared()
+            done()
+        }
     }
 
     // MARK: Keys
@@ -722,7 +1003,7 @@ final class WindowFinder {
         switch event.keyCode {
         case 53: // esc
             // With a card in the air, Esc puts it back and leaves the list open.
-            if model.drag.takeEscape() || isMovingWindow { return true }
+            if model.drag.takeEscape() || (isMovingWindow && !model.isEditingDesktops) { return true }
             close()
             return true
         case 36, 76: // return, enter
@@ -742,6 +1023,15 @@ final class WindowFinder {
         default: break
         }
 
+        // ⌥1 to ⌥9: that desktop itself, by its number (the keys in the number row, whatever the layout writes with them).
+        // Not ⌘ or ⌃ with them: those are taken by screenshot tools and by macOS.
+        if flags.contains(.option), flags.isDisjoint(with: [.command, .control]), let digit = [18, 19, 20, 21, 23, 22, 26, 28, 25].firstIndex(of: Int(event.keyCode)) {
+            let number = "\(digit + 1)"
+            // Each display counts its own: the one the list is on goes first.
+            let columns = model.overview.allColumns.filter { !$0.isFullScreen && $0.key != nil && $0.shortTitle == number }
+            if let column = columns.first(where: { $0.displayIndex == model.overview.homeDisplay }) ?? columns.first { open(desktop: column) }
+            return true
+        }
         if command {
             // In the tabs, ⌘W closes the tab; minimizing, quitting and hiding are for windows.
             guard model.mode == .windows else {

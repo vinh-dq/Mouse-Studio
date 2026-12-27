@@ -41,6 +41,8 @@ struct UnifiedBody: View {
     @LocalState private var firstInView = 0
     /// The desktop scrolled to the left edge.
     @LocalState private var scrolled: String?
+    /// The desktop the pointer rests on in the map: its column is lit.
+    @LocalState private var peeked: String?
 
     private func desktopID(of id: String?, in desktops: [DesktopOverview.Column]) -> String? {
         desktops.first { column in column.groups.contains { $0.items.contains { $0.id == id } } }?.id
@@ -87,6 +89,13 @@ struct UnifiedBody: View {
                             .frame(width: width)
                             // The space before a column belongs to it, so it can be scrolled to with its margin.
                             .padding(.leading, FinderMetrics.desktopGap)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(FinderStyle.accent.opacity(0.75), lineWidth: 2)
+                                    .padding(.leading, FinderMetrics.desktopGap)
+                                    .opacity(peeked == column.id ? 1 : 0)
+                                    .animation(.easeOut(duration: 0.12), value: peeked)
+                                    .allowsHitTesting(false)
+                            }
                             .overlay { DropHighlight(drag: model.drag, column: column, columns: desktops).padding(.leading, FinderMetrics.desktopGap) }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardDrag.space)) } action: { frame in
                                 model.drag.setFrame(frame, of: column.id)
@@ -115,10 +124,13 @@ struct UnifiedBody: View {
                         .animation(.easeOut(duration: 0.2), value: canStep(1, desktops))
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.drag.columnsHeight = $0 }
-                if !model.overview.isFlat, desktops.count > 1 {
-                    DesktopMap(columns: desktops, drag: model.drag, firstInView: firstInView) { go(to: $0, in: desktops) }
-                        .frame(height: FinderMetrics.mapHeight, alignment: .top)
-                        .padding(.top, 2)
+                if model.canEditDesktops ? !model.mapColumns.isEmpty : !model.overview.isFlat && desktops.count > 1 {
+                    DesktopMap(model: model, columns: model.mapColumns, matched: context.matched, drag: model.drag, firstInView: firstInView) { column in
+                        peeked = column?.id
+                        guard let column else { return }
+                        model.endPreview()
+                        revealColumn(column.id, in: desktops, animated: true)
+                    }
                 }
                 }
                 .background(DragDriver(drag: model.drag) { turn($0, in: desktops) })
@@ -140,6 +152,7 @@ struct UnifiedBody: View {
                     firstInView = min(index, max(0, desktops.count - FinderMetrics.visibleDesktops))
                 }
                 .onChange(of: context.selectedID) { _, id in
+                    if let target = desktopID(of: id, in: desktops), let desktop = desktops.first(where: { $0.id == target }) { model.onPointDesktop?(desktop) }
                     // While a card is in the air the desktops move only as the pointer asks.
                     if !model.drag.isActive, !model.selectedByPointer { reveal(id, in: desktops, animated: true) }
                 }
@@ -181,21 +194,12 @@ struct UnifiedBody: View {
         }
     }
 
-    /// A desktop in the map was clicked: it comes into view, at the left edge when there is room.
-    private func go(to index: Int, in desktops: [DesktopOverview.Column]) {
-        model.endPreview()
-        let target = min(max(0, index), max(0, desktops.count - FinderMetrics.visibleDesktops))
-        guard target != firstInView else { return }
-        firstInView = target
-        withAnimation(.snappy(duration: 0.3)) { scrolled = desktops[target].id }
-    }
-
     /// Moves one desktop to the left or right.
     private func step(_ direction: Int, in desktops: [DesktopOverview.Column]) {
         model.endPreview()
         guard canStep(direction, desktops) else { return }
         firstInView += direction
-        withAnimation(.snappy(duration: 0.3)) { scrolled = desktops[firstInView].id }
+        withAnimation(.snappy(duration: 0.2)) { scrolled = desktops[firstInView].id }
     }
 
     /// Moves one desktop on for a card held at an edge, going by where the desktops really are: a swipe or a snap can
@@ -230,7 +234,7 @@ struct UnifiedBody: View {
         firstInView = min(max(0, firstInView), desktops.count - span)
         let first = desktops[firstInView].id
         if animated {
-            withAnimation(.snappy(duration: 0.25)) { scrolled = first }
+            withAnimation(.snappy(duration: 0.16)) { scrolled = first }
         } else {
             scrolled = first
         }

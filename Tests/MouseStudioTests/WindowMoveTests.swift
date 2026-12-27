@@ -647,6 +647,35 @@ struct CardActionTests {
     }
 }
 
+@Suite("Opening a desktop from the map")
+struct OpenDesktopTests {
+    @Test("It goes there, empty or not, and stays")
+    func goesThere() {
+        let desktops = FakeDesktops()
+        #expect(WindowMover(system: desktops).open(key(1)))
+        #expect(desktops.visible == [1])
+        #expect(!desktops.log.contains("hold"))
+    }
+
+    @Test("Without the quick way it uses the shortcuts")
+    func shortcuts() {
+        let desktops = FakeDesktops()
+        desktops.flickWorks = false
+        #expect(WindowMover(system: desktops).open(key(4)))
+        #expect(desktops.visible == [4])
+    }
+
+    @Test("A desktop that is gone, or can't be reached, is told")
+    func fails() {
+        let desktops = FakeDesktops()
+        #expect(!WindowMover(system: desktops).open(key(9)))
+        desktops.flickWorks = false
+        desktops.arrowsWork = false
+        #expect(!WindowMover(system: desktops).open(key(1)))
+        #expect(desktops.visible == [3])
+    }
+}
+
 @Suite("The desktop map and the card preview")
 @MainActor
 struct DesktopMapTests {
@@ -655,6 +684,106 @@ struct DesktopMapTests {
         let tile = DesktopMap.tile.width + DesktopMap.gap
         let offsets = DesktopMap.offsets(startsDisplay: [false, false, true])
         #expect(offsets == [0, tile, 2 * tile + DesktopMap.divider + DesktopMap.gap])
+    }
+
+    @Test("Screens shrink so that every desktop fits, the swollen ones too")
+    func tileWidths() {
+        #expect(DesktopMap.tileWidth(startsDisplay: Array(repeating: false, count: 5), available: 1500) == DesktopMap.tile.width)
+        for (count, available) in [(16, 1500.0), (20, 1500), (8, 700)] {
+            let starts = (0..<count).map { $0 == 3 }
+            let width = DesktopMap.tileWidth(startsDisplay: starts, available: available)
+            let swollen: CGFloat = width * (DesktopMap.swell - 1 + 2 * (DesktopMap.swellBeside - 1))
+            let row: CGFloat = (DesktopMap.offsets(startsDisplay: starts, width: width).last ?? 0) + width
+            let whole: CGFloat = row + swollen + 2 * DesktopMap.padding
+            #expect(width < DesktopMap.tile.width)
+            #expect(whole <= CGFloat(available) + 0.01)
+        }
+    }
+
+    @Test("The pointer picks the nearest screen, gaps included, and none beside the tray")
+    func pointedScreen() {
+        let offsets: [CGFloat] = [0, 116, 232]
+        func at(_ x: CGFloat) -> Int? { DesktopMap.index(at: x, offsets: offsets, width: 104) }
+        #expect(at(-20) == nil && at(400) == nil)
+        #expect(at(-10) == 0 && at(50) == 0 && at(109) == 0 && at(111) == 1 && at(340) == 2)
+    }
+
+    @Test("The pointer stays with the swollen screen out to its edges, the first and the last too", arguments: [2, 3, 5, 14])
+    func staysOnSwollen(count: Int) {
+        for width: CGFloat in [40, 104] {
+            let offsets = DesktopMap.offsets(startsDisplay: Array(repeating: false, count: count), width: width)
+            for index in 0..<count {
+                let frame = DesktopMap.swollen(index, offsets: offsets, width: width)
+                for x in [frame.lowerBound + 1, frame.upperBound - 1] {
+                    #expect(DesktopMap.index(at: x, offsets: offsets, width: width, hovered: index) == index)
+                }
+                // Past its edge the next screen takes over, and there the pointer is on it at once.
+                guard index < count - 1, let next = DesktopMap.index(at: frame.upperBound + DesktopMap.gap, offsets: offsets, width: width, hovered: index) else { continue }
+                #expect(next == index + 1)
+                #expect(DesktopMap.swollen(next, offsets: offsets, width: width).contains(frame.upperBound + DesktopMap.gap))
+            }
+        }
+    }
+
+    @Test("Between the last screen and the plus: the swollen one stays, and at rest the plus is no screen's")
+    func plusButton() {
+        let starts = [false, false, true], plus = DesktopMap.plus
+        let offsets = DesktopMap.offsets(startsDisplay: starts, plus: plus), width = DesktopMap.tile.width
+        func at(_ x: CGFloat, _ hovered: Int? = nil) -> Int? { DesktopMap.index(at: x, offsets: offsets, width: width, hovered: hovered, plus: plus, startsDisplay: starts) }
+        // Each display has its own, the first one's before the divider.
+        for last in [1, 2] {
+            #expect(at(offsets[last] + width + DesktopMap.gap + plus / 2) == nil)
+            let edge = DesktopMap.swollen(last, offsets: offsets, width: width).upperBound
+            #expect(at(edge + DesktopMap.gap + plus / 2, last) == last)
+        }
+        #expect(at(offsets[0] + width + 7) == 1)
+    }
+
+    @Test("A dragged screen takes the nearest place of its display, and the others make room")
+    func reordering() {
+        typealias Reorder = DesktopMap.Reorder
+        #expect(Reorder.target(from: 1, moved: 50, step: 116, range: 0...3) == 1)
+        #expect(Reorder.target(from: 1, moved: 70, step: 116, range: 0...3) == 2)
+        #expect(Reorder.target(from: 1, moved: 900, step: 116, range: 0...3) == 3)
+        #expect(Reorder.target(from: 2, moved: -900, step: 116, range: 1...3) == 1)
+        let right = Reorder(from: 1, moved: 240, to: 3), left = Reorder(from: 2, moved: -230, to: 0)
+        #expect((0..<5).map { right.offset(of: $0, step: 116) } == [0, 240, -116, -116, 0])
+        #expect((0..<5).map { left.offset(of: $0, step: 116) } == [116, 116, -230, 0, 0])
+    }
+
+    @Test("A little dock shows five apps, and every app up to eighteen when open", arguments: [
+        (1, false, 1, 1), (5, false, 5, 5), (6, false, 4, 5), (3, true, 3, 3), (6, true, 6, 6), (7, true, 7, 4), (13, true, 13, 5), (18, true, 18, 6), (23, true, 17, 6),
+    ])
+    func dockPlaces(count: Int, isOpen: Bool, shown: Int, perRow: Int) {
+        let places = DesktopApp.places(count: count, isOpen: isOpen)
+        #expect(places.shown == shown && places.perRow == perRow)
+    }
+
+    @Test("An app stands once in the dock, with how many windows it has")
+    func appsOfDesktop() {
+        func app(_ id: String, _ name: String) -> WindowItem {
+            WindowItem(id: id, pid: 1, windowID: nil, appName: name, bundleID: "com.example." + name, title: id, isMinimized: false,
+                       isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil, icon: nil)
+        }
+        let items = [app("1", "Chrome"), app("2", "Slack"), app("3", "Chrome")]
+        let group = DesktopOverview.Group(id: "g", title: "", subtitle: nil, name: nil, items: items)
+        let apps = DesktopApp.list(of: DesktopOverview.Column(id: "1", title: "Desktop 1", isHere: false, isShown: false, groups: [group]))
+        #expect(apps.map(\.name) == ["Chrome", "Slack"])
+        #expect(apps.map(\.windows) == [2, 1])
+        // Searching: what is found comes first, and its icon stands for the window found, not the app's first.
+        let column = DesktopOverview.Column(id: "1", title: "Desktop 1", isHere: false, isShown: false, groups: [group])
+        let slack = DesktopApp.list(of: column, matched: ["2"])
+        #expect(slack.map(\.name) == ["Slack", "Chrome"] && slack.map(\.isMatch) == [true, false])
+        let chrome = DesktopApp.list(of: column, matched: ["3"])
+        #expect(chrome.first?.item.id == "3" && chrome.first?.windows == 2)
+    }
+
+    @Test("Only the windows under everything else, by their name, are wallpapers")
+    func wallpaperWindows() {
+        #expect(WindowThumbnailer.isWallpaper(name: "Wallpaper", layer: -2_147_483_624))
+        #expect(!WindowThumbnailer.isWallpaper(name: "Offscreen Wallpaper Window", layer: -2_147_483_625))
+        #expect(!WindowThumbnailer.isWallpaper(name: "Wallpaper", layer: 0))
+        #expect(!WindowThumbnailer.isWallpaper(name: nil, layer: -2_147_483_624))
     }
 
     @Test("The preview is centred on its card and kept inside the view")

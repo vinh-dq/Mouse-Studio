@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Sizes of the finder's panel. The panel is a glass card with room around it for its shadow.
 enum FinderMetrics {
@@ -23,8 +24,6 @@ enum FinderMetrics {
 
     static let bodyPadding: CGFloat = 14
     static let cardGap: CGFloat = 12
-    /// The map of desktops under the columns.
-    static let mapHeight: CGFloat = 76
     static let cardPadding: CGFloat = 0
     /// Two lines of a name and a line for the app.
     static let cardTitleHeight: CGFloat = 52
@@ -95,6 +94,8 @@ final class FinderModel: ObservableObject {
     @Published private(set) var isAllSelected = false
     @Published private(set) var selection = 0
     @Published private(set) var thumbnails: [String: NSImage] = [:]
+    /// Each desktop's wallpaper, small, by its space's id. Kept while the popup is closed, so the map opens with them.
+    @Published var wallpapers: [Int: NSImage] = [:]
     @Published private(set) var contentHeight: CGFloat = FinderMetrics.emptyHeight + FinderMetrics.searchHeight + FinderMetrics.footerHeight
     @Published var isVisible = false
     /// The key to let go of to switch, shown in the hint line; nil when the list was opened by a mouse button.
@@ -167,6 +168,76 @@ final class FinderModel: ObservableObject {
     var onCommitItem: ((WindowItem) -> Void)?
     /// A click beside the sheet.
     var onDismiss: (() -> Void)?
+    /// Goes to a desktop itself (a click on its screen in the map).
+    var onOpenDesktop: ((DesktopOverview.Column) -> Void)?
+    /// Desktops can be added, removed and put in another order from the map.
+    var canEditDesktops = false
+    /// Adds a desktop to a display (0 = the first).
+    var onAddDesktop: ((Int) -> Void)?
+    var onRemoveDesktop: ((DesktopOverview.Column) -> Void)?
+    /// Puts a desktop at a place among those of its display.
+    var onReorderDesktop: ((DesktopOverview.Column, Int) -> Void)?
+    /// Desktops added and removed since the list opened, shown as done from the click on.
+    private(set) var desktopEdits: [DesktopEdit] = []
+    /// The desktops the added ones turned out to be.
+    private(set) var realDesktops: [Int: SpaceKey] = [:]
+    /// Desktops are being added or removed.
+    var isEditingDesktops = false
+    /// The desktops for the map: with only one, the cards are not told apart by desktop, but one can still be added.
+    private(set) var mapColumns: [DesktopOverview.Column] = []
+
+    /// The desktops are others, or stand in another order; the windows are still those last read.
+    func desktopsChanged() { rebuildOverview() }
+
+    /// Shows a new desktop at the end of a display's. Returns the edit's id.
+    func beginAdding(toDisplay display: Int) -> Int? {
+        let layout = currentLayout()
+        guard layout.indices.contains(display) else { return nil }
+        let id = -1 - desktopEdits.count
+        // What macOS mostly gives a new desktop; its own is read once it is there.
+        wallpapers[id] = layout[display].last { $0.number != nil }.flatMap { wallpapers[$0.key.id] }
+        begin(DesktopEdit(id: id, kind: .add(display: display, known: Set(spaceLayout().flatMap { $0 }.map(\.key.id)))))
+        return id
+    }
+
+    /// Shows a desktop gone, with its windows on the one beside it. Returns the edit's id and that desktop.
+    func beginRemoving(_ key: SpaceKey) -> (id: Int, target: SpaceKey)? {
+        guard let row = currentLayout().first(where: { $0.contains { $0.key == key } }),
+              let target = DesktopEdit.neighbour(of: key.id, in: row)?.key else { return nil }
+        let id = -1 - desktopEdits.count
+        begin(DesktopEdit(id: id, kind: .remove(key, target: target)))
+        return (id, target)
+    }
+
+    private func begin(_ edit: DesktopEdit) {
+        desktopEdits.append(edit)
+        withAnimation(.snappy(duration: 0.24)) { rebuildOverview() }
+    }
+
+    /// macOS didn't do it: things are shown as they are again.
+    func takeBack(edit id: Int) {
+        // Ids go by the count: one in the middle is blanked rather than taken out.
+        guard let index = desktopEdits.firstIndex(where: { $0.id == id }) else { return }
+        desktopEdits[index] = DesktopEdit(id: id, kind: .add(display: -1, known: []))
+        withAnimation(.snappy(duration: 0.24)) { rebuildOverview() }
+    }
+
+    /// The desktop itself, for one that was shown before it was there; nil while it still isn't.
+    func realKey(_ key: SpaceKey) -> SpaceKey? { key.id < 0 ? realDesktops[key.id] : key }
+
+    private func currentLayout() -> [[SpaceColumnInfo]] {
+        let (layout, real) = DesktopEdit.apply(desktopEdits, to: frozenLayout ?? spaceLayout(), made: realDesktops)
+        for (id, key) in real where realDesktops[id] == nil {
+            realDesktops[id] = key
+            if wallpapers[key.id] == nil { wallpapers[key.id] = wallpapers[id] }
+        }
+        return layout
+    }
+    /// A desktop may be gone to next: the pointer came to its screen in the map, or the choice to a window there.
+    var onPointDesktop: ((DesktopOverview.Column) -> Void)?
+    /// The desktop whose screen in the map the pointer is on: letting go of the key opens it. Any key that moves the
+    /// choice takes over from it.
+    var pointedDesktop: DesktopOverview.Column?
     /// A click on "Windows" or "Tabs" in the search line.
     var onSetMode: ((FinderMode) -> Void)?
     /// Extra score for windows the user has picked before for what they typed.
@@ -205,6 +276,7 @@ final class FinderModel: ObservableObject {
     /// An arrow key moved the choice: nothing stays larger, and cards sliding under the pointer where it rests now are
     /// not the pointer choosing them.
     private func keysTookOver() {
+        pointedDesktop = nil
         endPreview()
         lastHoverPoint = NSEvent.mouseLocation
     }
@@ -460,6 +532,9 @@ final class FinderModel: ObservableObject {
 
     func clear() {
         drag.reset()
+        pointedDesktop = nil
+        desktopEdits = []
+        realDesktops = [:]
         dismissNotice()
         actionPanel = nil
         windowItems = []
@@ -765,8 +840,15 @@ final class FinderModel: ObservableObject {
             for index in items.indices where items[index].id == moving.id { items[index].spaceKey = moving.target }
             for index in windowItems.indices where windowItems[index].id == moving.id { windowItems[index].spaceKey = moving.target }
         }
+        // Lists read before a desktop was gone still have its windows there.
+        for case .remove(let key, let target) in desktopEdits.map(\.kind) {
+            let gone = realKey(key) ?? key, there = realKey(target) ?? target
+            for index in items.indices where items[index].spaceKey == gone { items[index].spaceKey = there }
+            for index in windowItems.indices where windowItems[index].spaceKey == gone { windowItems[index].spaceKey = there }
+        }
         if mode == .windows { items = placedFirst(items) }
-        let built = DesktopOverview.build(layout: frozenLayout ?? spaceLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
+        let built = DesktopOverview.build(layout: currentLayout(), items: items, windows: windowItems, mode: mode, displays: WindowSpaces.displays(), homeDisplayID: homeDisplayID)
+        mapColumns = built.allColumns
         overview = built.isUseful ? built : DesktopOverview.flat(items: items, mode: mode, windows: windowItems)
         hostWindow = [:]
         for column in overview.allColumns {
