@@ -157,39 +157,58 @@ Nhấn nhanh, hoặc nhấn phím khác sớm hơn, thì phím vẫn thuộc v�
 | ← → ↑ ↓ | Chọn cửa sổ (hoặc rê chuột lên cửa sổ đó) |
 | ⇥ | Chuyển giữa cửa sổ và tab trình duyệt |
 | ⌘W (ở danh sách tab) | Đóng tab đang chọn |
-| Space | Xem nhanh cửa sổ đang chọn (khi chưa gõ gì) |
 | ⌘W · ⌘M | Đóng · thu nhỏ cửa sổ đang chọn |
 | ⌘Q · ⌘H | Thoát · ẩn ứng dụng của cửa sổ đó |
 | Phím cách (chưa gõ gì) · ⌘K | Thao tác trên cửa sổ đang chọn |
+| ⌥1 đến ⌥9 | Tới desktop đó (khi mở danh sách bằng phím tắt) |
 | ↩ · esc | Chuyển ngay · hủy |
 
 Phím đang giữ để mở danh sách không được tính là phím bổ trợ: ⌫ vẫn xóa từng ký tự. Muốn dùng ⌥⌫, ⌘A…, hãy bấm phím ⌥ hoặc ⌘ ở phía bên kia.
 
 Thả phím chỉ chuyển cửa sổ khi bạn đã gõ, đã chọn hoặc đang xem nhanh; nếu không, danh sách chỉ đóng lại.
 Ảnh xem trước cần quyền **Ghi màn hình**; không có quyền này, danh sách hiện biểu tượng ứng dụng. Mouse Studio chỉ đọc tiêu đề
-và chụp ảnh khi danh sách đang mở; ảnh chụp gần nhất được giữ trong bộ nhớ (không ghi ra đĩa) để lần mở sau hiện ngay. Cửa sổ ở màn hình nền khác chỉ hiện khi đã cho phép Ghi màn hình.
+và chụp ảnh khi danh sách đang mở; ảnh chụp gần nhất được giữ trong bộ nhớ (không ghi ra đĩa) để lần mở sau hiện ngay. Cửa sổ ở desktop khác chỉ hiện khi đã cho phép Ghi màn hình.
 Bạn cũng có thể mở danh sách bằng một nút chuột bất kỳ: thêm cử chỉ và chọn **Tìm cửa sổ**.
 
-**Các màn hình nền.** Khi có nhiều hơn một màn hình nền (hoặc nhiều màn hình), danh sách được gom theo từng màn hình nền, xếp
-theo đúng thứ tự trong Mission Control, mỗi lần thấy ba cột. Bản đồ các màn hình nền ở dưới cho biết ứng dụng nào đang ở đâu: bấm vào một ô để cuộn tới, hoặc thả cửa sổ lên ô đó. Ở danh sách tab,
-mỗi màn hình nền chứa các cửa sổ trình duyệt kèm tab của chúng. Tên hiện đầy đủ, tối đa hai dòng. Khi gõ tìm, mục không khớp
-mờ đi nhưng vẫn hiện, và màn hình nền không có kết quả thu lại còn một dòng tiêu đề. Màn hình nền của một cửa sổ trình duyệt
-được xác định từ vị trí cửa sổ trên màn hình; cửa sổ nào không khớp được nằm đầu tiên, ở mục "Chưa rõ màn hình nền", còn cửa sổ
+**Các desktop.** Khi có nhiều hơn một desktop (hoặc nhiều màn hình), danh sách được gom theo từng desktop, xếp
+theo đúng thứ tự trong Mission Control, mỗi lần thấy ba cột. Ở danh sách tab,
+mỗi desktop chứa các cửa sổ trình duyệt kèm tab của chúng. Tên hiện đầy đủ, tối đa hai dòng. Khi gõ tìm, mục không khớp
+mờ đi nhưng vẫn hiện, và desktop không có kết quả thu lại còn một dòng tiêu đề. Desktop của một cửa sổ trình duyệt
+được xác định từ vị trí cửa sổ trên màn hình; cửa sổ nào không khớp được nằm đầu tiên, ở mục "Chưa rõ desktop", còn cửa sổ
 đã thu nhỏ nằm ở "Đã thu nhỏ hoặc ẩn".
 
-**Chuyển cửa sổ sang màn hình nền khác** (macOS 27): kéo thẻ cửa sổ thả vào màn hình nền khác, trên cùng màn hình hoặc màn
-hình ngoài. Danh sách vẫn mở nên bạn sắp xếp được nhiều cửa sổ liên tiếp, và bạn vẫn ở màn hình nền đang đứng. Giữ thẻ ở mép
-trái hoặc phải để tới các màn hình nền chưa hiện; thả ra ngoài vùng màn hình nền, hoặc bấm Esc, để huỷ. App chỉ có một cửa sổ
-chuyển đi ngay. Trường hợp khác macOS phải đổi màn hình nền khoảng một giây để đưa cửa sổ sang: khi đã cho phép Ghi màn
-hình, một ảnh chụp đứng yên được phủ lên trên, nên bạn chỉ thấy thẻ chuyển chỗ; nếu chưa cho phép, bạn sẽ thấy màn hình
-nền lướt qua. Cần bật **Move left a space** và
+**Bản đồ desktop.** Dưới các cột, mỗi desktop là một màn hình nhỏ có hình nền riêng và một thanh Dock nhỏ chứa các app
+đang mở ở đó (con số cho biết có nhiều cửa sổ). Khi gõ tìm, desktop không có kết quả mờ đi.
+
+<img src="docs/images/vi/finder-map.png" width="640" alt="Bản đồ desktop, chuột đang ở Desktop 2: thanh Dock hiện đủ các app">
+
+| Thao tác | Kết quả |
+|---|---|
+| Rê chuột vào một desktop | Ô phóng to, thanh Dock mở ra đủ app, cột của desktop đó hiện ra |
+| Nhấn vào một desktop | Tới desktop đó, kể cả khi trống |
+| Nhấn vào icon app | Tới desktop đó và đưa app lên trước |
+| Thả cửa sổ vào ô | Cửa sổ chuyển sang desktop đó |
+| Nhấn **+** (macOS 27) | Thêm desktop |
+| Kéo ô sang trái hoặc phải (macOS 27) | Đổi chỗ desktop |
+| Rê chuột vào ô rồi nhấn **×** (macOS 27) | Xóa desktop. Cửa sổ chuyển sang desktop bên trái (với desktop đầu tiên là bên phải); nếu có cửa sổ thì phải nhấn hai lần |
+
+Hình nền cần quyền **Ghi màn hình**; không có quyền thì ô chỉ có màu trơn. macOS chỉ cho Mission Control thêm và xóa desktop,
+nên Mouse Studio mở nó thoáng qua phía sau một ảnh chụp màn hình rồi bấm nút giúp bạn. Chỉ đổi chỗ được các desktop trên cùng một
+màn hình. Tất cả dựa trên lệnh ẩn của macOS, nên bản cập nhật macOS có thể làm nó ngừng hoạt động.
+
+**Chuyển cửa sổ sang desktop khác** (macOS 27): kéo thẻ cửa sổ thả vào desktop khác, trên cùng màn hình hoặc màn
+hình ngoài. Danh sách vẫn mở nên bạn sắp xếp được nhiều cửa sổ liên tiếp, và bạn vẫn ở desktop đang đứng. Giữ thẻ ở mép
+trái hoặc phải để tới các desktop chưa hiện; thả ra ngoài vùng desktop, hoặc bấm Esc, để huỷ. App chỉ có một cửa sổ
+chuyển đi ngay. Trường hợp khác macOS phải đổi desktop khoảng một giây để đưa cửa sổ sang: khi đã cho phép Ghi màn
+hình, một ảnh chụp đứng yên được phủ lên trên, nên bạn chỉ thấy thẻ chuyển chỗ; nếu chưa cho phép, bạn sẽ thấy
+desktop lướt qua. Cần bật **Move left a space** và
 **Move right a space** trong Cài đặt hệ thống → Bàn phím → Phím tắt → Mission Control (mặc định đang bật). Cửa sổ toàn màn
-hình, đã thu nhỏ, đã ẩn hoặc hiện trên mọi màn hình nền không chuyển được. Thẻ vừa chuyển đứng đầu màn hình nền mới, có nhãn "Vừa chuyển", các thẻ khác giữ nguyên chỗ; nó đứng đầu cho tới khi bạn dùng cửa sổ đó. Tính năng dựa trên lệnh ẩn của macOS, nên bản cập
+hình, đã thu nhỏ, đã ẩn hoặc hiện trên mọi desktop không chuyển được. Thẻ vừa chuyển đứng đầu desktop mới, có nhãn "Vừa chuyển", các thẻ khác giữ nguyên chỗ; nó đứng đầu cho tới khi bạn dùng cửa sổ đó. Tính năng dựa trên lệnh ẩn của macOS, nên bản cập
 nhật macOS có thể làm nó ngừng hoạt động.
 
 **Thao tác trên cửa sổ.** Nhấp chuột phải vào thẻ (hoặc Control-click, hoặc bấm phím cách khi chưa gõ gì, ⌘K lúc nào cũng được) để mở một thanh nhỏ dưới
 thẻ: thu nhỏ, ẩn app, đóng, đóng các cửa sổ khác của app, hoặc thoát app. Chọn bằng chuột, hoặc bằng phím mũi tên và ↩.
-Thao tác ảnh hưởng nhiều hơn một cửa sổ phải bấm hai lần. Dùng được cả với cửa sổ ở màn hình nền khác mà không phải chuyển tới.
+Thao tác ảnh hưởng nhiều hơn một cửa sổ phải bấm hai lần. Dùng được cả với cửa sổ ở desktop khác mà không phải chuyển tới.
 
 #### Tìm tab
 
@@ -209,19 +228,19 @@ Tab được xếp theo từng cửa sổ trình duyệt (cửa sổ bạn đang
 Khi gõ, kết quả khớp nhất lên đầu trên mọi cửa sổ; việc tìm xét cả tiêu đề **lẫn** địa chỉ (`docs sheets`, `github pulls`).
 <img src="docs/images/vi/finder-tabs-search.png" width="640" alt="Danh sách tab, lọc theo chữ đã gõ">
 
-Nhấn ↩ là Mouse Studio chọn đúng tab đó, đưa cửa sổ của nó lên và chuyển tới màn hình nền chứa cửa sổ. Tab trong cửa sổ riêng tư vẫn hiện, nhưng lựa chọn của bạn ở đó không bao giờ được ghi nhớ.
+Nhấn ↩ là Mouse Studio chọn đúng tab đó, đưa cửa sổ của nó lên và chuyển tới desktop chứa cửa sổ. Tab trong cửa sổ riêng tư vẫn hiện, nhưng lựa chọn của bạn ở đó không bao giờ được ghi nhớ.
 
 macOS sẽ hỏi một lần cho mỗi trình duyệt xem Mouse Studio có được điều khiển nó không (**Tự động hóa**). Mouse Studio chỉ đọc tiêu đề và địa chỉ khi danh sách đang mở và không lưu lại. Logo trang web là ngoại lệ duy nhất: tên trang (ví dụ `docs.google.com`, không bao giờ là địa chỉ đầy đủ và không gửi từ cửa sổ riêng tư) được gửi một lần tới dịch vụ favicon của Google, logo được lưu trong `~/Library/Caches` nên trang đó không bị hỏi lại. Tắt bằng **Hiện logo trang web** trong **Cửa sổ → Tìm tab**; khi đó tab hiện chữ cái.
 Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài đặt** đưa bạn tới Quyền riêng tư & Bảo mật → Tự động hóa. Firefox chưa tìm được vì không có cách chính thức để đọc tab của nó.
 
 <br clear="all">
 
-<img src="docs/images/vi/finder-guide.gif" width="640" alt="Ảnh động: tìm cửa sổ, kéo sang màn hình nền khác, thao tác, tìm tab">
+<img src="docs/images/vi/finder-guide.gif" width="640" alt="Ảnh động: tìm cửa sổ, tới desktop từ bản đồ, kéo cửa sổ sang desktop khác, thêm và xóa desktop, thao tác, tìm tab">
 
 <img src="docs/images/vi/finder-search.png" width="640" alt="Danh sách cửa sổ, đã lọc theo chữ gõ">
 
-Mỗi cửa sổ cho biết nó nằm ở màn hình nền (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
-Cửa sổ hiện dạng thẻ có ảnh, gom theo màn hình nền thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ: mỗi màn hình nền 1 đến 3 thẻ một hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ, thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
+Mỗi cửa sổ cho biết nó nằm ở desktop (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
+Cửa sổ hiện dạng thẻ có ảnh, gom theo desktop thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ: mỗi desktop 1 đến 3 thẻ một hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ, thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 

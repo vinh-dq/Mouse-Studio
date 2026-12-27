@@ -128,7 +128,8 @@ struct FinderView: View {
         .padding(FinderMetrics.inset)
         .scaleEffect(model.isVisible || reduceMotion ? 1 : 0.96, anchor: .top)
         .opacity(model.isVisible ? 1 : 0)
-        .animation(reduceMotion ? .easeOut(duration: 0.1) : .spring(duration: 0.3, bounce: 0.12), value: model.isVisible)
+        // Closing is over before the panel is taken away (`WindowFinder.close`), or its last part would be cut off.
+        .animation(reduceMotion || !model.isVisible ? .easeOut(duration: 0.12) : .spring(duration: 0.3, bounce: 0.12), value: model.isVisible)
         .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.contentHeight)
         .animation(model.animatesResize ? .snappy(duration: 0.2) : nil, value: model.panelWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -355,6 +356,8 @@ private struct FooterBar: View {
                 Hint(key: "⌘W", text: "Close tab")
             }
             if model.tabsEnabled { Hint(key: "⇥", text: model.mode == .tabs ? "Windows" : "Tabs") }
+            // Not while the list is held open with a key: that may be ⌥ itself.
+            if model.releaseKey == nil, !model.overview.isFlat, model.overview.allColumns.count > 1 { Hint(key: "⌥1–9", text: "Go to desktop") }
             Hint(key: "esc", text: "Close")
             if model.canMoveWindows && model.mode == .windows && !model.overview.isFlat { Hint(key: String(localized: "Drag"), text: "Move") }
         }

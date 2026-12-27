@@ -5,8 +5,11 @@ import AppKit
 enum FinderDemo {
     #if DEBUG
     static let isActive = ProcessInfo.processInfo.environment["MOUSESTUDIO_DEMO"] != nil
+    /// `MOUSESTUDIO_DEMO_MAP=1`: the map as with the pointer on its second desktop.
+    static let mapHover = ProcessInfo.processInfo.environment["MOUSESTUDIO_DEMO_MAP"].flatMap { Int($0) }
     #else
     static let isActive = false
+    static let mapHover: Int? = nil
     #endif
 }
 
@@ -122,6 +125,7 @@ extension FinderDemo {
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 101), number: 1, isVisible: true),
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 102), number: 2, isVisible: false),
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 103), number: 3, isVisible: false),
+        SpaceColumnInfo(key: SpaceKey(display: 1, id: 105), number: 4, isVisible: false),
         SpaceColumnInfo(key: SpaceKey(display: 1, id: 104), number: nil, isVisible: false),
     ]
 
@@ -131,8 +135,8 @@ extension FinderDemo {
 
     private static func windows(vietnamese vi: Bool) -> ([WindowItem], [String: NSImage]) {
         struct Spec { var app: String; var path: String; var title: String; var place: String; var tint: NSColor; var layout: Int }
-        let desktop1 = vi ? "Màn hình nền 1" : "Desktop 1"
-        let desktop2 = vi ? "Màn hình nền 2" : "Desktop 2"
+        let desktop1 = vi ? "Desktop 1" : "Desktop 1"
+        let desktop2 = vi ? "Desktop 2" : "Desktop 2"
         let full = vi ? "Toàn màn hình" : "Full screen"
         let specs: [Spec] = [
             Spec(app: "Terminal", path: "/System/Applications/Utilities/Terminal.app", title: "build — zsh", place: desktop1, tint: .darkGray, layout: 3),
@@ -153,9 +157,22 @@ extension FinderDemo {
                 id: id, pid: 1, windowID: nil, appName: spec.app, bundleID: spec.path, title: spec.title,
                 isMinimized: spec.app == "Preview", isOnOtherSpace: false, isAppHidden: false, element: nil, size: nil,
                 icon: icon(spec.path), place: spec.place,
-                spaceKey: spec.place == desktop1 ? demoSpaces[0].key : spec.place == desktop2 ? demoSpaces[1].key : demoSpaces[3].key
+                spaceKey: spec.place == desktop1 ? demoSpaces[0].key : spec.place == desktop2 ? demoSpaces[1].key : demoSpaces[demoSpaces.count - 1].key
             ))
             pictures[id] = mockWindow(tint: spec.tint, layout: spec.layout)
+        }
+        // `MOUSESTUDIO_DEMO_APPS=12`: that many more apps on Desktop 2, some with two windows.
+        let more = ["Contacts", "Reminders", "Maps", "Messages", "FaceTime", "Books", "Podcasts", "TV", "Stocks", "Home", "Freeform", "Shortcuts",
+                    "Calculator", "Dictionary", "Chess", "Font Book", "Stickies", "TextEdit", "Weather", "Clock"]
+        for (index, app) in more.prefix(Int(environment["MOUSESTUDIO_DEMO_APPS"] ?? "") ?? 0).enumerated() {
+            for copy in 0...(index % 4 == 1 ? 1 : 0) {
+                let id = "more\(index)-\(copy)", path = "/System/Applications/\(app).app"
+                items.append(WindowItem(
+                    id: id, pid: 1, windowID: nil, appName: app, bundleID: path, title: app, isMinimized: false, isOnOtherSpace: false,
+                    isAppHidden: false, element: nil, size: nil, icon: icon(path), place: desktop2, spaceKey: demoSpaces[1].key
+                ))
+                pictures[id] = mockWindow(tint: .systemTeal, layout: index % 5)
+            }
         }
         return (items, pictures)
     }
@@ -230,6 +247,14 @@ extension WindowFinder {
             show(items, byHold: true)
         }
         for (id, image) in pictures { model.setThumbnail(image, for: id) }
+        // Made-up wallpapers, one of them light and one dark. The full-screen app has none.
+        let paints: [(NSColor, NSColor)] = [(.systemIndigo, .systemPink), (.systemTeal, .systemYellow), (NSColor(white: 0.08, alpha: 1), NSColor(white: 0.35, alpha: 1)), (NSColor(white: 0.97, alpha: 1), NSColor(white: 0.8, alpha: 1))]
+        for (space, paint) in zip(FinderDemo.demoSpaces.filter { $0.number != nil }, paints) {
+            model.wallpapers[space.key.id] = NSImage(size: NSSize(width: 312, height: 200), flipped: false) { rect in
+                NSGradient(starting: paint.0, ending: paint.1)?.draw(in: rect, angle: 40)
+                return true
+            }
+        }
         if !query.isEmpty { model.type(query) }
     }
 }

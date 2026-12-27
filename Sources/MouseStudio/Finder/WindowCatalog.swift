@@ -220,12 +220,19 @@ enum WindowActions {
     }
 
     /// The window server lists windows front to back: the first ordinary window on screen is the one in front.
-    private static func isInFront(_ windowID: CGWindowID, pid: pid_t) -> Bool {
+    static func isInFront(_ windowID: CGWindowID, pid: pid_t) -> Bool {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
         for info in list where (info[kCGWindowLayer as String] as? Int ?? 0) == 0 {
             return (info[kCGWindowNumber as String] as? CGWindowID) == windowID && (info[kCGWindowOwnerPID as String] as? pid_t) == pid
         }
         return false
+    }
+
+    /// The one of these windows that is in front of the others on screen now; the first when none of them shows.
+    static func front(of items: [WindowItem]) -> WindowItem? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let shown = list.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
+        return shown.lazy.compactMap { id in items.first { $0.windowID == id } }.first ?? items.first
     }
 
     private static func perform(_ item: WindowItem) {

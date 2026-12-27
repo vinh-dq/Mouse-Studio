@@ -303,9 +303,11 @@ struct FinderGuide: View {
     let tabs: Bool
     /// Windows can be dragged between desktops on this Mac.
     var moves = MacDesktopSystem.isSupported
+    /// Desktops can be added, removed and reordered on this Mac.
+    var edits = DesktopEditor.isSupported
 
     var body: some View {
-        Guide(scenes: [windows] + (moves ? [drag] : []) + [actions] + (tabs ? [browserTabs] : []))
+        Guide(scenes: [windows, map] + (moves ? [drag] : []) + (edits ? [desktops] : []) + [actions] + (tabs ? [browserTabs] : []))
             .id("\(windowsShortcut ?? "")\(tabsShortcut ?? "")\(pictures)\(tabs)")
     }
 
@@ -361,11 +363,66 @@ struct FinderGuide: View {
                         .opacity(!typed.isEmpty && !isMatch ? 0.3 : 1)
                         .offset(x: Self.card(placed.column, placed.slot).x, y: Self.card(placed.column, placed.slot).y)
                 }
-                mapView(counts: [3, 1, 1])
+                mapView(Self.tiles())
             }
             .opacity(shown(t, 0.12, 0.68))
             GuideKey(label: keys, down: t > 0.04 && t < 0.16).offset(x: 14, y: 146)
             GuideKey(label: "↩", down: t > 0.62 && t < 0.72).offset(x: 488, y: 146).opacity(shown(t, 0.54, 0.8))
+        }
+    }
+
+    private var map: GuideScene {
+        GuideScene("Point at a desktop in the map to see its apps, and click to go there.") { t in
+            let come = ramp(t, 0.16, 0.34), grow = ramp(t, 0.3, 0.38)
+            let there = t > 0.68
+            MiniWindow(title: there ? "Notes" : "Mail", width: 330, height: 140, lines: there ? [0.5, 0.7, 0.4, 0.6] : [0.7, 0.5, 0.8, 0.45, 0.6])
+                .offset(x: 105, y: 22)
+            Group {
+                sheetView(typed: "", onTabs: false)
+                columnsView(target: grow > 0.5 ? 2 : nil)
+                ForEach(Self.cards.indices, id: \.self) { index in
+                    let placed = Self.cards[index]
+                    cardView(placed.app, chosen: placed.app.name == "Mail")
+                        .offset(x: Self.card(placed.column, placed.slot).x, y: Self.card(placed.column, placed.slot).y)
+                }
+                mapView(Self.tiles().enumerated().map { index, tile in
+                    var tile = tile
+                    if index == 2 { tile.scale = 1 + 0.6 * grow }
+                    return tile
+                })
+                if !there { pointer(at: CGPoint(x: 390 - 82 * come, y: 104 + 54 * come)).scaleEffect(t > 0.6 ? 0.9 : 1) }
+            }
+            .opacity(shown(t, 0.04, 0.72))
+        }
+    }
+
+    private var desktops: GuideScene {
+        GuideScene("Add a desktop with +, drag one to another place, remove one with ×.") { t in
+            let added = ramp(t, 0.24, 0.32), moved = ramp(t, 0.44, 0.6), gone = ramp(t, 0.84, 0.92)
+            let step = Self.tile.width + Self.tileGap, held = t > 0.42 && t < 0.62
+            // The new one is made last, and dragged to the second place.
+            let place = CGPoint(x: Self.sheet.midX + 1.5 * step - 2 * step * moved - 9.5, y: 160)
+            let plus = CGPoint(x: Self.sheet.midX + 1.5 * step + 1, y: 160)
+            sheetView(typed: "", onTabs: false)
+            columnsView()
+            ForEach(Self.cards.indices, id: \.self) { index in
+                let placed = Self.cards[index]
+                cardView(placed.app, chosen: placed.app.name == "Mail")
+                    .offset(x: Self.card(placed.column, placed.slot).x, y: Self.card(placed.column, placed.slot).y)
+            }
+            mapView(Self.tiles().enumerated().map { index, tile in
+                var tile = tile
+                // Made room for, and closed up again once the new one is gone.
+                if index > 0 { tile.shift = step * moved * (1 - gone) }
+                return tile
+            } + [MapTile(apps: [], look: 3, presence: added * (1 - gone), shift: -2 * step * moved * (1 - gone), scale: held ? 1.12 : 1, hasCross: t > 0.7 && gone == 0)],
+                    plusLit: t > 0.16 && t < 0.3)
+            let near = ramp(t, 0.06, 0.2), over = ramp(t, 0.32, 0.42), cross = ramp(t, 0.68, 0.78)
+            let start = CGPoint(x: 400, y: 100)
+            pointer(at: CGPoint(
+                x: start.x + (plus.x - start.x) * near + (place.x - plus.x) * over - 14 * cross,
+                y: start.y + (plus.y - start.y) * near - 9 * cross
+            ))
         }
     }
 
@@ -384,7 +441,7 @@ struct FinderGuide: View {
                         .offset(x: Self.card(placed.column, placed.slot).x, y: Self.card(placed.column, placed.slot).y)
                 }
             }
-            mapView(counts: t < 0.64 ? [3, 1, 1] : [2, 1, 2])
+            mapView(Self.tiles(t < 0.64 ? Self.apps : [[Self.terminal, Self.photos], [Self.mail], [Self.safari, Self.notes]]))
             cardView(Self.safari, chosen: held)
                 .scaleEffect(held ? 1.08 : 1)
                 .shadow(color: .black.opacity(held ? 0.28 : 0), radius: 7, y: 5)
@@ -409,7 +466,7 @@ struct FinderGuide: View {
                     .opacity(closing ? 1 - gone : 1)
                     .offset(x: Self.card(placed.column, placed.slot).x, y: Self.card(placed.column, placed.slot).y)
             }
-            mapView(counts: t < 0.7 ? [3, 1, 1] : [3, 0, 1])
+            mapView(Self.tiles(t < 0.7 ? Self.apps : [Self.apps[0], [], Self.apps[2]]))
             HStack(spacing: 0) {
                 barButton("minus", "Minimize", lit: false)
                 barButton("xmark", "Close", lit: t > 0.5)
@@ -456,7 +513,7 @@ struct FinderGuide: View {
                         .opacity(!typed.isEmpty && !isMatch ? 0.3 : 1)
                         .offset(x: box.minX + 5, y: box.minY + 22 + CGFloat(page.row) * 27)
                 }
-                mapView(counts: [1, 1, 1])
+                mapView(Self.tiles([[Self.safari], [Self.safari], [Self.safari]]))
             }
             .opacity(shown(t, 0.12, 0.7))
             GuideKey(label: keys, down: t > 0.04 && t < 0.16).offset(x: 14, y: 146)
@@ -539,21 +596,84 @@ struct FinderGuide: View {
         .overlay(shape.strokeBorder(chosen ? FinderStyle.accent : FinderStyle.hair, lineWidth: chosen ? 1.5 : 1))
     }
 
-    /// The map of desktops under the columns: a tile each, a dot for each window on it.
-    private func mapView(counts: [Int]) -> some View {
-        HStack(spacing: 5) {
-            ForEach(counts.indices, id: \.self) { index in
-                HStack(spacing: 2) {
-                    ForEach(0..<counts[index], id: \.self) { _ in
-                        Circle().fill(index == 1 ? Color.white : FinderStyle.accent.opacity(0.7)).frame(width: 4, height: 4)
+    /// A desktop's little screen in the map.
+    private struct MapTile {
+        var apps: [App]
+        /// Which of the made-up wallpapers it has.
+        var look: Int
+        /// 0 while it isn't there, 1 when it is.
+        var presence = 1.0
+        var shift: CGFloat = 0
+        var scale: CGFloat = 1
+        var hasCross = false
+    }
+
+    private static let apps: [[App]] = [[terminal, safari, photos], [mail], [notes]]
+    private static let tile = CGSize(width: 34, height: 21)
+    private static let tileGap: CGFloat = 5
+    private static let walls: [[Color]] = [
+        [Color(red: 0.42, green: 0.36, blue: 0.86), Color(red: 0.95, green: 0.45, blue: 0.55)],
+        [Color(red: 0.16, green: 0.66, blue: 0.72), Color(red: 0.72, green: 0.84, blue: 0.40)],
+        [Color(white: 0.13), Color(white: 0.38)],
+        [Color(red: 0.98, green: 0.70, blue: 0.42), Color(red: 0.96, green: 0.50, blue: 0.62)],
+    ]
+
+    private static func tiles(_ apps: [[App]] = apps) -> [MapTile] {
+        apps.indices.map { MapTile(apps: apps[$0], look: $0) }
+    }
+
+    /// The map of desktops under the columns: a little screen each, with its wallpaper and a small dock of its apps, and
+    /// the button that adds one.
+    private func mapView(_ tiles: [MapTile], plusLit: Bool = false) -> some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            ForEach(tiles.indices, id: \.self) { index in
+                let tile = tiles[index]
+                let size = CGSize(width: Self.tile.width * tile.scale, height: Self.tile.height * tile.scale)
+                let shape = RoundedRectangle(cornerRadius: 4 * tile.scale, style: .continuous)
+                shape.fill(LinearGradient(colors: Self.walls[tile.look], startPoint: .bottomLeading, endPoint: .topTrailing))
+                    .overlay(alignment: .bottom) {
+                        if !tile.apps.isEmpty {
+                            HStack(spacing: 1.5 * tile.scale) {
+                                ForEach(tile.apps.indices, id: \.self) { app in
+                                    Image(systemName: tile.apps[app].symbol).font(.system(size: 5 * tile.scale)).foregroundStyle(tile.apps[app].color)
+                                        .frame(width: 6 * tile.scale, height: 6 * tile.scale)
+                                }
+                            }
+                            .padding(1.5 * tile.scale)
+                            .background(RoundedRectangle(cornerRadius: 2.5 * tile.scale, style: .continuous).fill(Color.white.opacity(0.88)))
+                            .padding(.bottom, 2 * tile.scale)
+                        }
                     }
-                }
-                .frame(width: 30, height: 17)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(index == 1 ? FinderStyle.accent : Color.white))
+                    .overlay { if index == 1 { shape.strokeBorder(FinderStyle.accent, lineWidth: 1.5).padding(-2) } }
+                    .overlay(alignment: .topLeading) {
+                        if tile.hasCross {
+                            Image(systemName: "xmark").font(.system(size: 4.5, weight: .heavy)).foregroundStyle(Color.black.opacity(0.75))
+                                .frame(width: 9, height: 9).background(Circle().fill(Color.white)).offset(x: 1.5, y: 1.5)
+                        }
+                    }
+                    .shadow(color: FinderStyle.shadow.opacity(0.22), radius: 2, y: 1)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(0.6 + 0.4 * tile.presence, anchor: .bottom)
+                    .opacity(tile.presence)
+                    .frame(width: (size.width + Self.tileGap) * tile.presence, alignment: .leading)
+                    .offset(x: tile.shift)
+                    .zIndex(tile.shift < 0 ? 1 : 0)
+            }
+            if edits {
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(plusLit ? FinderStyle.accentSoft : FinderStyle.shadow.opacity(0.07))
+                    .overlay { Image(systemName: "plus").font(.system(size: 7, weight: .bold)).foregroundStyle(plusLit ? FinderStyle.accent : FinderStyle.sub) }
+                    .frame(width: 14, height: Self.tile.height)
             }
         }
-        .frame(width: Self.sheet.width)
-        .offset(x: Self.sheet.minX, y: Self.sheet.minY + 144)
+        .padding(.horizontal, 5)
+        .padding(.bottom, 3.5)
+        .background(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.8))
+                .shadow(color: FinderStyle.shadow.opacity(0.14), radius: 3, y: 2)
+                .frame(height: Self.tile.height + 7)
+        }
+        .frame(width: Self.sheet.width, height: 40, alignment: .bottom)
+        .offset(x: Self.sheet.minX, y: Self.sheet.maxY - 42.5)
     }
 
     private func barButton(_ symbol: String, _ title: LocalizedStringKey, lit: Bool, tint: Color = FinderStyle.accent) -> some View {

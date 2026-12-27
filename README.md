@@ -151,7 +151,7 @@ A quick tap, or any other key pressed sooner, still belongs to your app.
 
 <br clear="all">
 
-<img src="docs/images/finder-guide.gif" width="640" alt="Animation: find a window, drag it to another desktop, act on it, search tabs">
+<img src="docs/images/finder-guide.gif" width="640" alt="Animation: find a window, go to a desktop from the map, drag a window to another desktop, add and remove desktops, act on a window, search tabs">
 
 <img src="docs/images/finder-search.png" width="640" alt="The window list, filtered by typing">
 
@@ -168,10 +168,10 @@ Windows are cards with a picture each, grouped by desktop in columns, side by si
 | ← → ↑ ↓ | Choose a window (or move the pointer over one) |
 | ⇥ | Switch between windows and browser tabs |
 | ⌘W (in the tabs) | Close the chosen tab |
-| Space | Quick look at the chosen window (when nothing is typed) |
 | ⌘W · ⌘M | Close · minimize the chosen window |
 | ⌘Q · ⌘H | Quit · hide its app |
 | Space (nothing typed) · ⌘K | Actions on the chosen window |
+| ⌥1 to ⌥9 | Go to that desktop (when the list was opened with the shortcut) |
 | ↩ · esc | Switch right away · cancel |
 
 While you hold the key that opened the list, it doesn't count as a modifier: ⌫ still erases one character. For ⌥⌫, ⌘A and the like, use the ⌥ or ⌘ on the other side.
@@ -182,11 +182,29 @@ titles and takes the pictures while the list is open; the last pictures stay in 
 You can also open the list with any mouse button: add a gesture and choose **Find Window**.
 
 **Desktops.** With more than one desktop (or display), the list is grouped by desktop in Mission Control's order, three
-columns in view. A map of all desktops under them shows the apps on each: click one to bring it into view, or drop a
-window on it. In the tabs list a desktop holds your browser windows with their
+columns in view. In the tabs list a desktop holds your browser windows with their
 tabs. Names are shown whole, over up to two lines. When you type, what doesn't match fades but stays in view, and a desktop
 with nothing listed shrinks to its title. A browser window's desktop is found from where the window is on screen; one that
 can't be matched is listed first, under "Unknown desktop", and a minimized one under "Minimized or hidden".
+
+**The map of desktops.** Under the columns every desktop is a small screen with its own wallpaper and a little dock of the
+apps on it (a number means several windows). While you type, desktops with no match step back.
+
+<img src="docs/images/finder-map.png" width="640" alt="The map of desktops, with the pointer on Desktop 2: its dock shows every app">
+
+| Do this | What happens |
+|---|---|
+| Point at a desktop | It grows, its dock opens to show every app, and its column comes into view |
+| Click a desktop | Go there, even when it is empty |
+| Click an app's icon | Go there, with that app in front |
+| Drop a window on it | The window moves there |
+| Click **+** (macOS 27) | Add a desktop |
+| Drag a desktop sideways (macOS 27) | Put it in another place |
+| Point at a desktop and click **×** (macOS 27) | Remove it. Its windows go to the desktop on its left (from the first one, to its right); with windows on it, click twice |
+
+The wallpapers need **Screen Recording** access; without it the screens are plain. macOS only lets Mission Control add and
+remove desktops, so Mouse Studio opens it for a moment behind a still picture of the screen and presses its buttons. Desktops
+can be reordered within one display. All of this relies on private macOS calls, so a macOS update can break it.
 
 **Move a window to another desktop** (macOS 27): drag its card onto another desktop, on this display or another one. The
 list stays open, so you can put several windows in order, and you stay on the desktop you were on. Hold the card at the
