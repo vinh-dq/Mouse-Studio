@@ -1015,3 +1015,21 @@ struct PrimaryButtonTests {
         #expect(h.output.clickStates == [2])
     }
 }
+
+/// Which windows a pinch can be meant for (`ChromiumApps`).
+@Suite struct PinchTargetTests {
+    @Test func windowsAndFloatingPanelsCountWhoeverHasTheKeyboard() {
+        for layer in [0, 3, 8, 19] { #expect(ChromiumApps.canBeTarget(layer: layer, hasKeyboard: { false })) }
+    }
+
+    @Test func aPanelOverTheDockCountsOnlyWithTheKeyboard() {
+        for layer in [20, 24, 25] {
+            #expect(ChromiumApps.canBeTarget(layer: layer, hasKeyboard: { true }))
+            #expect(!ChromiumApps.canBeTarget(layer: layer, hasKeyboard: { false }))
+        }
+    }
+
+    @Test func menusOverlaysAndTheDesktopNeverCount() {
+        for layer in [-1, 26, 101, 1000] { #expect(!ChromiumApps.canBeTarget(layer: layer, hasKeyboard: { true })) }
+    }
+}

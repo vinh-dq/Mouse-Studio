@@ -93,5 +93,6 @@ a pause of `zoomBurstGap` (90 ms), or turns the other way, opens a fresh pinch (
 pinch); apps add up what a pinch asks for, so this keeps whatever went past their zoom limit small.
 
 Chrome's primer (+0.493 / -0.329) must only go to Chromium. `ChromiumApps.appUnderPointer` takes the topmost window under the
-pointer on layers 0-19, floating panels and menu-bar (accessory) apps included. Skipping them once made the Chromium window
+pointer on layers 0-19, floating panels and menu-bar (accessory) apps included. A panel on layers 20-25 (over the Dock, such as
+PasteClip's shelf) counts only while its app has the keyboard: see-through widgets live there too. Skipping them once made the Chromium window
 behind a floating image (PasteClip) the target, and the picture got the primer: +49% or -33% for one click.
