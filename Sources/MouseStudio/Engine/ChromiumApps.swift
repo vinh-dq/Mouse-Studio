@@ -59,19 +59,46 @@ enum ChromiumApps {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
+        var focused: pid_t??
         for window in windows {
-            // Layers 0–19 are app windows, floating panels and modal panels; the Dock, menu bar and above are not.
-            guard let layer = window[kCGWindowLayer as String] as? Int, layer >= 0, layer < 20,
+            guard let layer = window[kCGWindowLayer as String] as? Int, layer >= 0, layer <= highestPanelLayer,
                   (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let boundsInfo = window[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsInfo),
                   bounds.contains(pointer),
                   let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+                  canBeTarget(layer: layer, hasKeyboard: {
+                      if focused == nil { focused = .some(focusedApp()) }
+                      return focused == .some(pid)
+                  }),
                   let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy != .prohibited,
                   !systemSurfaces.contains(app.bundleIdentifier ?? "") else { continue }
             return app
         }
         return nil
+    }
+
+    /// The status bar level: panels made to lie over the Dock, such as PasteClip's shelf, are there.
+    static let highestPanelLayer = 25
+
+    /// Layers 0–19 are app windows, floating panels and modal panels. From the Dock's (20) up there are also see-through widgets,
+    /// often much larger than what they show, which a pinch isn't meant for; a panel there counts only while its app has the
+    /// keyboard, as one that was opened to be used has.
+    static func canBeTarget(layer: Int, hasKeyboard: () -> Bool) -> Bool {
+        if (0..<20).contains(layer) { return true }
+        return (20...highestPanelLayer).contains(layer) && hasKeyboard()
+    }
+
+    /// The app keys go to, which with such a panel open isn't the one in front.
+    private static func focusedApp() -> pid_t? {
+        let system = AXUIElementCreateSystemWide()
+        // An app that hangs must not hold up the mouse.
+        AXUIElementSetMessagingTimeout(system, 0.05)
+        var element: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &element) == .success,
+              let element, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(element as! AXUIElement, &pid) == .success ? pid : nil
     }
 
     /// Chromium apps carry a "… Helper (Renderer).app" next to, or inside, their framework.
