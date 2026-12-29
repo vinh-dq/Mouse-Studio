@@ -273,6 +273,39 @@ final class FinderModel: ObservableObject {
     /// away, and which the arrow keys move without showing anything larger.
     @Published private(set) var previewID: String?
 
+    /// Off in the settings: pointing only chooses, and nothing is shown larger.
+    var enlargesOnHover = true {
+        didSet { endPreview() }
+    }
+
+    /// With nothing shown larger, the window whose whole title is shown: the one under the pointer.
+    @Published private(set) var titleTipID: String?
+    /// From the pointer coming onto the card. Short, as the title covers no picture and is there to be checked at a
+    /// glance; just enough that sweeping across the cards doesn't flash one after another.
+    static let titleTipDelay = Duration.milliseconds(100)
+    private var tipTask: Task<Void, Never>?
+    /// The window the pointer is on, before and while its title is shown.
+    private var restingID: String?
+
+    private func rest(on id: String) {
+        // Moving about on the same card neither hides the title nor makes it wait longer.
+        guard restingID != id else { return }
+        endTitleTip()
+        restingID = id
+        tipTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.titleTipDelay)
+            guard let self, !Task.isCancelled, windowItems.contains(where: { $0.id == id }) else { return }
+            titleTipID = id
+        }
+    }
+
+    private func endTitleTip() {
+        tipTask?.cancel()
+        tipTask = nil
+        restingID = nil
+        if titleTipID != nil { titleTipID = nil }
+    }
+
     /// An arrow key moved the choice: nothing stays larger, and cards sliding under the pointer where it rests now are
     /// not the pointer choosing them.
     private func keysTookOver() {
@@ -287,11 +320,13 @@ final class FinderModel: ObservableObject {
     /// The pointer left a card.
     func unhover(_ id: String) {
         if previewID == id { previewID = nil }
+        if restingID == id { endTitleTip() }
     }
 
     /// The desktops are being scrolled, or something else has the eye.
     func endPreview() {
         if previewID != nil { previewID = nil }
+        endTitleTip()
     }
 
     // MARK: Actions on a card
@@ -325,7 +360,7 @@ final class FinderModel: ObservableObject {
         onActionsOpened?()
         interacted = true
         select(item.id)
-        previewID = nil
+        endPreview()
         actionPointer = NSEvent.mouseLocation
         actionPanel = CardActionPanelState(itemID: item.id, anchor: anchor)
     }
@@ -517,7 +552,7 @@ final class FinderModel: ObservableObject {
         query = ""
         isAllSelected = false
         interacted = false
-        previewID = nil
+        endPreview()
         // Pictures from the last opening are shown until new ones arrive; those of closed windows are let go.
         if !showsPictures {
             thumbnails = [:]
@@ -770,18 +805,20 @@ final class FinderModel: ObservableObject {
 
     /// The pointer is over a window. Ignored until the pointer really moves, so a list that opens under a resting
     /// pointer doesn't select whatever is there.
-    func hover(_ item: WindowItem) {
+    func hover(_ item: WindowItem, at now: CGPoint = NSEvent.mouseLocation) {
         guard actionPanel == nil else { return }
         if !pointerMoved {
-            let now = NSEvent.mouseLocation
             guard hypot(now.x - openedPointer.x, now.y - openedPointer.y) > 3 else { return }
             pointerMoved = true
         }
         // Cards sliding under a resting pointer (while the desktops are scrolled) are not the pointer choosing them.
-        let now = NSEvent.mouseLocation
         guard hypot(now.x - lastHoverPoint.x, now.y - lastHoverPoint.y) > 2 else { return }
         lastHoverPoint = now
-        if previewID != item.id { previewID = item.id }
+        if enlargesOnHover {
+            if previewID != item.id { previewID = item.id }
+        } else if mode == .windows {
+            rest(on: item.id)
+        }
         guard item.id != selected?.id else { return }
         select(item.id)
         selectedByPointer = true
@@ -955,6 +992,8 @@ final class FinderModel: ObservableObject {
 
     private func refilter(keeping id: String?, nearIndex: Int? = nil) {
         previewID = nil
+        // The list being refreshed under a resting pointer changes nothing for it.
+        if id == nil || id != restingID { endTitleTip() }
         let typed = query
         let booster = boosterFor?(typed)
         let boost = self.boost

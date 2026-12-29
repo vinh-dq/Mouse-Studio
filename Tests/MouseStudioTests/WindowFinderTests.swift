@@ -534,6 +534,7 @@ struct TabSettingsTests {
         let settings = try JSONDecoder().decode(WindowFinderSettings.self, from: Data(old.utf8))
         #expect(settings.tabsEnabled)
         #expect(settings.tabShortcut == nil)
+        #expect(settings.enlargesOnHover)
     }
 
     @Test func theTwoShortcutsCannotBeTheSame() {
@@ -549,6 +550,7 @@ struct TabSettingsTests {
     @Test func settingsRoundTrip() throws {
         var settings = WindowFinderSettings()
         settings.tabsEnabled = false
+        settings.enlargesOnHover = false
         settings.tabShortcut = KeyCombo(keyCode: 17, modifiers: [.option, .shift], keyLabel: "T")
         let decoded = try JSONDecoder().decode(WindowFinderSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)

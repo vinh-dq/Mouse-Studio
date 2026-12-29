@@ -54,6 +54,12 @@ struct WindowsView: View {
                     Text("Medium").tag(FinderCardSize.medium)
                     Text("Small").tag(FinderCardSize.small)
                 }
+                SettingsDivider()
+                ToggleRow(
+                    title: "Enlarge the window under the pointer",
+                    detail: "Turn this off if the zooming is tiring when you look through many windows. Pointing at a window still selects it and shows a long title in full.",
+                    isOn: store.binding(\.windowFinder.enlargesOnHover)
+                )
             }
 
             SettingsGroup(title: "Find Windows") {

@@ -240,7 +240,7 @@ Nếu bạn đã từ chối, danh sách sẽ báo và liên kết **Mở Cài �
 <img src="docs/images/vi/finder-search.png" width="640" alt="Danh sách cửa sổ, đã lọc theo chữ gõ">
 
 Mỗi cửa sổ cho biết nó nằm ở desktop (và màn hình) nào. Chữ bạn gõ được tô nổi, và cửa sổ bạn hay chọn cho một cụm chữ sẽ lên đầu ở lần sau (tắt bằng **Nhớ lựa chọn của tôi**).
-Cửa sổ hiện dạng thẻ có ảnh, gom theo desktop thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ: mỗi desktop 1 đến 3 thẻ một hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ, thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to).
+Cửa sổ hiện dạng thẻ có ảnh, gom theo desktop thành các cột cạnh nhau. Chọn **Cỡ thẻ** (lớn, vừa hoặc nhỏ: mỗi desktop 1 đến 3 thẻ một hàng) trong **Cửa sổ → Giao diện**. Dừng chuột trên một thẻ, thẻ sẽ phóng to tại chỗ kèm tên đầy đủ (cỡ thẻ Lớn thì không, vì thẻ đã đủ to). Nếu thấy hoa mắt, tắt **Phóng to cửa sổ khi rê chuột** ở cùng chỗ đó: rê chuột khi ấy chỉ chọn cửa sổ và hiện đủ tên bị cắt.
 
 <img src="docs/images/vi/finder-cards.png" width="640" alt="Danh sách cửa sổ dạng thẻ">
 

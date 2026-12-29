@@ -201,6 +201,7 @@ final class WindowFinder {
         FinderHotKey.shared.register(settings.tabsEnabled ? settings.tabShortcut : nil, for: .tabs)
         if !settings.isEnabled { cancelPending() }
         if !settings.showPreviews { model.dropThumbnails() }
+        model.enlargesOnHover = settings.enlargesOnHover
     }
 
     /// Lays the list out once while it is not on screen. The first layout of the view costs about 0.2 s (later ones
