@@ -156,7 +156,7 @@ A quick tap, or any other key pressed sooner, still belongs to your app.
 <img src="docs/images/finder-search.png" width="640" alt="The window list, filtered by typing">
 
 Each window shows which desktop (and display) it is on. The letters you typed are highlighted, and the windows you pick for a text move up next time (switch it off with **Remember my choices**).
-Windows are cards with a picture each, grouped by desktop in columns, side by side. Choose the **Card size** (large, medium or small: 1 to 3 to a row in each desktop) in **Windows → Look**. Rest the pointer on a card and it grows in place, with its whole title (not with Large cards, which are big enough).
+Windows are cards with a picture each, grouped by desktop in columns, side by side. Choose the **Card size** (large, medium or small: 1 to 3 to a row in each desktop) in **Windows → Look**. Rest the pointer on a card and it grows in place, with its whole title (not with Large cards, which are big enough). If that is tiring, turn off **Enlarge the window under the pointer** in the same place: pointing then only selects, and shows a title that was cut short in full.
 
 <img src="docs/images/finder-cards.png" width="640" alt="The window list as cards">
 

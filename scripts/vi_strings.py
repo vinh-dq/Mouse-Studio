@@ -342,6 +342,8 @@ T = {
 'Show website logos':'Hiện logo trang web',
 "Asks Google's favicon service for each website's logo, sending only the site name (such as docs.google.com), never the full address and never from a private window. Logos are kept on this Mac, so each site is asked about once.":'Hỏi dịch vụ favicon của Google để lấy logo của từng trang web, chỉ gửi tên trang (ví dụ docs.google.com), không bao giờ gửi địa chỉ đầy đủ và không gửi từ cửa sổ riêng tư. Logo được lưu trên máy Mac này nên mỗi trang chỉ hỏi một lần.',
 'Card size':'Cỡ thẻ',
+'Enlarge the window under the pointer':'Phóng to cửa sổ khi rê chuột',
+'Turn this off if the zooming is tiring when you look through many windows. Pointing at a window still selects it and shows a long title in full.':'Tắt đi nếu bạn thấy hoa mắt khi rê chuột qua nhiều cửa sổ. Rê chuột vẫn chọn cửa sổ và hiện đủ tên dài.',
 'Large':'Lớn',
 'Medium':'Vừa',
 'Small':'Nhỏ',

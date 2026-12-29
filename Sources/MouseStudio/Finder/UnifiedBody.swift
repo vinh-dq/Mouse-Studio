@@ -136,6 +136,7 @@ struct UnifiedBody: View {
                 .background(DragDriver(drag: model.drag) { turn($0, in: desktops) })
                 .overlay { CardActionLayer(model: model) }
                 .overlay { CardPreviewLayer(model: model, drag: model.drag) }
+                .overlay { CardTitleTipLayer(model: model, drag: model.drag) }
                 .overlay { DragGhost(drag: model.drag, thumbnails: model.thumbnails, showsPictures: model.showsPictures) }
                 .coordinateSpace(.named(CardDrag.space))
                 .onGeometryChange(for: CGSize.self) { $0.size } action: {

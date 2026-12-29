@@ -847,6 +847,67 @@ struct CardPreviewTests {
         #expect(!model.selectedByPointer)
     }
 
+    @Test("Switched off, pointing still chooses but shows nothing larger", arguments: [true, false])
+    func switchedOff(enlarges: Bool) {
+        let model = FinderModel()
+        model.enlargesOnHover = enlarges
+        model.begin(items: [window(1), window(2), window(3)], releaseKey: nil, showsPictures: false)
+        model.hover(window(3), at: CGPoint(x: NSEvent.mouseLocation.x + 500, y: NSEvent.mouseLocation.y))
+        #expect(model.selected?.id == "w3" && model.selectedByPointer)
+        #expect(model.previewID == (enlarges ? "w3" : nil))
+        model.enlargesOnHover = false
+        #expect(model.previewID == nil)
+    }
+
+    @Test("With nothing shown larger, the whole title comes soon after the pointer")
+    func titleTip() async throws {
+        func at(_ n: CGFloat) -> CGPoint { CGPoint(x: NSEvent.mouseLocation.x + 500 + 20 * n, y: NSEvent.mouseLocation.y) }
+        let model = opened()
+        model.hover(window(1), at: at(0))
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.titleTipID == nil)
+
+        model.enlargesOnHover = false
+        model.hover(window(2), at: at(1))
+        model.hover(window(3), at: at(2))
+        #expect(model.titleTipID == nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.titleTipID == "w3")
+        model.hover(window(3), at: at(3))
+        #expect(model.titleTipID == "w3")
+        model.unhover("w3")
+        #expect(model.titleTipID == nil)
+
+        // Typing, or leaving, before it came: it doesn't come.
+        model.hover(window(1), at: at(4))
+        model.type("T")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.titleTipID == nil)
+    }
+
+    @Test("Only a title the card cuts short opens out, from the card's own line, inside the view")
+    func titleOpens() {
+        let line = TitleLine(compact: true), bounds = CGSize(width: 1000, height: 600)
+        let long = "Vu Nguyen N. [2] (DM) - SupremeTech - Slack", longer = String(repeating: long + " ", count: 5)
+        #expect(line.cuts(long, cardWidth: 200))
+        #expect(!line.cuts("Research", cardWidth: 200))
+        #expect(!line.cuts(long, cardWidth: 440))
+
+        let card = CGRect(x: 100, y: 100, width: 200, height: 150)
+        let one = line.opened(long, over: card, in: bounds, desktopsHeight: 500), more = line.opened(longer, over: card, in: bounds, desktopsHeight: 500)
+        #expect(one.origin == CGPoint(x: 95, y: 231) && more.origin == one.origin)
+        // Only down: as wide as the card, short of the next one (12 pt on), however long the title.
+        #expect(one.width == card.width + 10 && more.width == one.width && more.height > one.height)
+
+        // The same at the right edge.
+        let edge = line.opened(longer, over: CGRect(x: 790, y: 100, width: 200, height: 150), in: bounds, desktopsHeight: 500)
+        #expect(edge.origin == CGPoint(x: 785, y: 231) && edge.size == more.size)
+
+        // The card's title scrolled out of its desktop: shown above the desktop's lower edge.
+        let hidden = line.opened(longer, over: CGRect(x: 100, y: 400, width: 200, height: 150), in: bounds, desktopsHeight: 500)
+        #expect(hidden.maxY <= 486)
+    }
+
     @Test("A pointer resting where the bar opens lights no button")
     func restingPointer() {
         let model = opened()

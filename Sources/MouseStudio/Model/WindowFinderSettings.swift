@@ -86,6 +86,8 @@ struct WindowFinderSettings: Codable, Equatable, Sendable {
     /// Opens the list and keeps it open (type, ↩ to switch, esc to cancel), without holding anything.
     var shortcut: KeyCombo?
     var cardSize = FinderCardSize.small
+    /// Show the window under the pointer larger. Some find that dizzying when looking through many windows.
+    var enlargesOnHover = true
     /// Search the tabs of Safari and Chromium browsers too: press the shortcut again, or type "@", to switch to them.
     var tabsEnabled = true
     /// Opens the list straight on the tabs. Never the same as `shortcut`, which opens it on the windows.
@@ -107,6 +109,7 @@ struct WindowFinderSettings: Codable, Equatable, Sendable {
         showPreviews = try container.decodeIfPresent(Bool.self, forKey: .showPreviews) ?? defaults.showPreviews
         shortcut = try? container.decodeIfPresent(KeyCombo.self, forKey: .shortcut)
         cardSize = (try? container.decodeIfPresent(FinderCardSize.self, forKey: .cardSize)) ?? defaults.cardSize
+        enlargesOnHover = try container.decodeIfPresent(Bool.self, forKey: .enlargesOnHover) ?? defaults.enlargesOnHover
         tabsEnabled = try container.decodeIfPresent(Bool.self, forKey: .tabsEnabled) ?? defaults.tabsEnabled
         tabShortcut = try? container.decodeIfPresent(KeyCombo.self, forKey: .tabShortcut)
         rememberChoices = try container.decodeIfPresent(Bool.self, forKey: .rememberChoices) ?? defaults.rememberChoices
